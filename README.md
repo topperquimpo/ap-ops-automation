@@ -35,6 +35,6 @@ Before publishing live, I ran 10 live error checks against Slack and Airtable:
 ## Notes
 
 - **Why a pinned form instead of native Slack forms:** Native Slack Workflow Builder forms require a paid Slack plan. Pinning a custom n8n form in `#fin-ap-requests` gives the same one-click flow for free.
-- **Why it stops at `PENDING_RAMP_CREATION`:** Since this is a portfolio setup without a live company Ramp account connected (only a demo), it stops cleanly at the handoff queue.
+- **Why it stops at `PENDING_RAMP_CREATION`:** Since this is a portfolio setup without a live company Ramp account connected (only a demo), it stops at the handoff queue.
 
 Contact: https://www.linkedin.com/in/topper-quimpo | topperquimpo@gmail.com
