@@ -31,6 +31,7 @@ Before publishing live, I ran 10 live error checks against Slack and Airtable:
 - Blocked duplicate submissions (even with extra spaces or different capitalization) before they hit Airtable.
 - Caught mid-approval database tampering (`$1,500` edited to `$15,000`), halted the approval, and alerted `#alert-ops-errors`.
 - Verified stalled-request reminders, 24-hour timeout auto-declines, and approver-only button locks.
+- Caught verified vendor invoice email with unverified banking account information, halted approval, and alerted #alert-ops-errors (Business Email Compromise) 
 
 ## Notes
 
