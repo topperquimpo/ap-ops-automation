@@ -1,0 +1,3660 @@
+{
+  "name": "Northstar Cloud Ops - Accounts Payable (AP) Request Intake",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Northstar Cloud Ops - Purchase Request Intake",
+        "formDescription": "Submit a purchase request for automated policy review and approval routing. Do not enter tax forms, Tax Identification Numbers (TINs), or bank routing numbers here.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Requestor Name",
+              "placeholder": "e.g. Jordan Reyes",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Vendor Name",
+              "placeholder": "e.g. Apex Cloud Hosting",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "New Vendor",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "No"
+                  },
+                  {
+                    "option": "Yes"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Department",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Operations"
+                  },
+                  {
+                    "option": "Marketing"
+                  },
+                  {
+                    "option": "Engineering"
+                  },
+                  {
+                    "option": "Finance"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Item or Service Description",
+              "fieldType": "textarea",
+              "placeholder": "Plain-English business purpose and scope of what is being purchased",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Amount in Dollars",
+              "fieldType": "number",
+              "placeholder": "e.g. 1500.00",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Needed By Date",
+              "fieldType": "date",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false,
+          "buttonLabel": "Submit Purchase Request",
+          "path": "northstar-ap-purchase-request",
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Your Northstar Cloud Ops purchase request has been received for automated policy verification. Watch #fin-ap-requests for your confirmation receipt or approval update."
+            }
+          },
+          "ignoreBots": true,
+          "useWorkflowTimezone": true
+        }
+      },
+      "id": "798c69c9-2719-4be2-bdd7-909d23ab0560",
+      "name": "1. Intake Web Form Trigger",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        0,
+        160
+      ],
+      "webhookId": "22e53a39-4de5-4ce7-a225-7c94aa647484"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Northstar Cloud Ops - Purchase Request Normalization, Integer-Cents Math, and DMN First (F) Policy Router\nconst raw = $input.item.json || {};\n\nconst requestorName = String(raw['Requestor Name'] ?? raw.requestor_name ?? '').trim();\nconst vendorName = String(raw['Vendor Name'] ?? raw.vendor_name ?? '').trim();\nconst newVendorRaw = String(raw['New Vendor'] ?? raw.new_vendor ?? '').trim();\nconst deptRaw = String(raw['Department'] ?? raw.department ?? '').trim();\nconst description = String(raw['Item or Service Description'] ?? raw.description ?? '').trim();\nconst neededByRaw = String(raw['Needed By Date'] ?? raw.needed_by_date ?? '').trim();\nconst amountRaw = raw['Amount in Dollars'] ?? raw.amount_in_dollars;\n\nconst newVendorLower = newVendorRaw.toLowerCase();\nconst newVendorNorm = newVendorLower === 'yes' ? 'Yes' : (newVendorLower === 'no' ? 'No' : '');\n\nconst allowedDepts = {\n  operations: 'Operations',\n  marketing: 'Marketing',\n  engineering: 'Engineering',\n  finance: 'Finance',\n};\nconst departmentNorm = allowedDepts[deptRaw.toLowerCase()] || '';\n\nconst neededByCandidate = neededByRaw.length >= 10 ? neededByRaw.slice(0, 10) : neededByRaw;\nconst neededByValid = /^\\d{4}-\\d{2}-\\d{2}$/.test(neededByCandidate);\n\nconst amtString = typeof amountRaw === 'number' ? String(amountRaw) : String(amountRaw ?? '').replace(/[$,\\s]/g, '');\nconst amtParsed = amtString === '' ? NaN : Number(amtString);\nconst isFiniteAmount = Number.isFinite(amtParsed);\nconst amountCents = isFiniteAmount ? Math.round(amtParsed * 100) : 0;\nconst amountUsd = isFiniteAmount ? Number((amountCents / 100).toFixed(2)) : 0;\n\nconst validationErrors = [];\nif (!requestorName) validationErrors.push('Requestor Name is blank or whitespace-only.');\nif (!vendorName) validationErrors.push('Vendor Name is blank or whitespace-only.');\nif (!newVendorNorm) validationErrors.push('New Vendor must be Yes or No.');\nif (!departmentNorm) validationErrors.push('Department must be Operations, Marketing, Engineering, or Finance.');\nif (!description) validationErrors.push('Item or Service Description is blank or whitespace-only.');\nif (!neededByValid) validationErrors.push('Needed By Date must be a valid YYYY-MM-DD date.');\nif (!isFiniteAmount || amountCents <= 0) {\n  validationErrors.push('Amount in Dollars must be at least $0.01 (received ' + String(amountRaw ?? 'blank') + ').');\n}\n\n// Decision Model and Notation (DMN) Hit Policy: First (F) - strictest validation first\nlet dmnRoute = 'INVALID_INPUT';\nlet approvalTierLabel = 'Blocked - Input Validation Rejection';\n\nif (validationErrors.length > 0) {\n  dmnRoute = 'INVALID_INPUT';\n  approvalTierLabel = 'Blocked - Input Validation Rejection';\n} else if (newVendorNorm === 'Yes') {\n  dmnRoute = 'NEW_VENDOR_HOLD';\n  approvalTierLabel = 'Hold - New Vendor Onboarding Required';\n} else if (amountCents >= 1 && amountCents <= 99999) {\n  dmnRoute = 'TIER_0_PREAPPROVED';\n  approvalTierLabel = 'Tier 0 Pre-Approved ($0.01 to $999.99)';\n} else if (amountCents >= 100000 && amountCents <= 999999) {\n  dmnRoute = 'TIER_1_DEPT_HEAD';\n  approvalTierLabel = 'Tier 1 Department Head Approval ($1,000.00 to $9,999.99 - 24h Timeout)';\n} else {\n  dmnRoute = 'TIER_2_EXECUTIVE';\n  approvalTierLabel = 'Tier 2 Controller Elena Morales and Executive Approval ($10,000.00+ - 48h Timeout)';\n}\n\n// Normalized deterministic idempotency input string for SHA-256 hashing\nconst normReq = requestorName.toLowerCase().replace(/\\s+/g, ' ');\nconst normVendBase = vendorName.toLowerCase().replace(/[^a-z0-9\\s]/g, '').replace(/\\b(llc|inc|incorporated|corp|corporation|ltd|limited)\\b/g, '').replace(/\\s+/g, '');\nconst normVend = normVendBase || vendorName.toLowerCase().replace(/[^a-z0-9]/g, '');\nconst normDesc = description.toLowerCase().replace(/\\s+/g, ' ');\n\nconst hashInputString = [\n  normReq,\n  normVend,\n  (newVendorNorm || 'unknown').toLowerCase(),\n  (departmentNorm || 'unknown').toLowerCase(),\n  String(amountCents),\n  neededByValid ? neededByCandidate : 'invalid-date',\n  normDesc,\n].join('|');\n\nreturn {\n  json: {\n    requestor_name: requestorName,\n    requestor_name_safe: requestorName || '[BLANK_OR_WHITESPACE_SUBMITTED]',\n    vendor_name: vendorName,\n    vendor_name_safe: vendorName || '[BLANK_OR_WHITESPACE_SUBMITTED]',\n    new_vendor: newVendorNorm || 'No',\n    new_vendor_raw: newVendorRaw,\n    department: departmentNorm || 'Operations',\n    description: description,\n    description_safe: description || '[BLANK_OR_WHITESPACE_SUBMITTED]',\n    needed_by_date: neededByValid ? neededByCandidate : null,\n    needed_by_date_display: neededByValid ? neededByCandidate : '[INVALID_DATE]',\n    amount_usd: amountUsd,\n    amount_cents: amountCents,\n    amount_formatted: '$' + amountUsd.toFixed(2),\n    validation_errors: validationErrors,\n    validation_summary: validationErrors.join(' '),\n    dmn_route: dmnRoute,\n    approval_tier_label: approvalTierLabel,\n    hash_input_string: hashInputString,\n    submitted_at_form: String(raw.submittedAt ?? ''),\n  },\n};"
+      },
+      "id": "a4294cfc-176c-464e-8add-812b231c2fb8",
+      "name": "2. Normalize, Validate, and Build Fingerprint Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "type": "SHA256",
+        "value": "={{ $json.hash_input_string }}",
+        "dataPropertyName": "idempotency_hash"
+      },
+      "id": "57171b1e-8ff2-446e-98cd-55b64cbf60e5",
+      "name": "3. Generate SHA-256 Submission Idempotency Key",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        496,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "filterByFormula": "={Submission Idempotency Key}=\"{{ $json.idempotency_hash }}\"",
+        "returnAll": false,
+        "limit": 1,
+        "options": {}
+      },
+      "id": "c9704bbf-a113-4c45-990d-c950d1d77323",
+      "name": "4. Search Existing Intake Key in Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        288
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-dup-exists",
+              "leftValue": "={{ Boolean($json.id) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1b33107a-5ba9-4a0a-8395-3ce45915f509",
+      "name": "5. Is This a Duplicate Submission?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        752,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ 'Blocked duplicate purchase request submission. Normalized Secure Hash Algorithm 256-bit (SHA-256) key ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.idempotency_hash.slice(0, 12) + '... already exists in Purchase_Request_Intake. Amount: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '. Zero duplicate rows created.' }}",
+            "vendor_id": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name_safe }}",
+            "workflow_stage": "DUPLICATE_SUBMISSION_BLOCKED",
+            "actor": "={{ 'Intake Duplicate Guard (n8n) - Requestor: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name_safe }}",
+            "invoice_or_po_ref": "={{ 'DUP-OF-REQ-' + String($('4. Search Existing Intake Key in Airtable').first().json.fields?.['Request Number'] ?? $('4. Search Existing Intake Key in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "72c2b9a4-17d4-448c-828a-0dc4a4fc9ea4",
+      "name": "5A. Log Duplicate Blocked to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1024,
+        192
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D21K38Y48",
+          "cachedResultName": "#alert-ops-errors"
+        },
+        "text": "={{ ':no_entry_sign: *Duplicate Purchase Request Blocked*\\n*Requestor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name_safe + '\\n*Vendor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name_safe + '\\n*Amount:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '\\n*Matches Existing Request:* REQ-' + String($('4. Search Existing Intake Key in Airtable').first().json.fields?.['Request Number'] ?? $('4. Search Existing Intake Key in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') + '\\n*Action Taken:* Blocked before Airtable write and logged to Immutable_Audit_Log (DUPLICATE_SUBMISSION_BLOCKED).' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "327b943c-fb40-4460-8ec3-9bf6cab763bc",
+      "name": "5B. Alert #alert-ops-errors on Duplicate Submission",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        1248,
+        192
+      ],
+      "webhookId": "2b8bc8ed-2bed-4be0-a9fc-67358720ff9f",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "rightValue": "INVALID_INPUT",
+                    "id": "dmn-rule-1-invalid",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "leftValue": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.dmn_route }}"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "INVALID_INPUT"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.dmn_route }}",
+                    "id": "dmn-rule-2-new-vendor",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "NEW_VENDOR_HOLD"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "NEW_VENDOR_HOLD"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "rightValue": "TIER_0_PREAPPROVED",
+                    "id": "dmn-rule-3-tier-0",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "leftValue": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.dmn_route }}"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "TIER_0_PREAPPROVED"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "rightValue": "TIER_1_DEPT_HEAD",
+                    "id": "dmn-rule-4-tier-1",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "leftValue": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.dmn_route }}"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "TIER_1_DEPT_HEAD"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.dmn_route }}",
+                    "id": "dmn-rule-5-tier-2",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "TIER_2_EXECUTIVE"
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "TIER_2_EXECUTIVE"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Fallback_Invalid",
+          "allMatchingOutputs": false
+        }
+      },
+      "id": "f95ad357-1ca3-447d-b70d-2bcfb5716639",
+      "name": "6. Route by DMN First (F) Policy",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1136,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Requestor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name_safe }}",
+            "Vendor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name_safe }}",
+            "New Vendor": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.new_vendor }}",
+            "Department": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.department }}",
+            "Item or Service Description": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.description_safe }}",
+            "Amount in Dollars": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_usd }}",
+            "Needed By Date": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.needed_by_date }}",
+            "Status": "DECLINED",
+            "Approved By": "SYSTEM_VALIDATION_REJECT",
+            "Purchase Order Number": "",
+            "Submission Idempotency Key": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.idempotency_hash }}",
+            "Ramp Purchase Order Sync Status": "NOT_APPLICABLE"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Requestor Name",
+              "displayName": "Requestor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "New Vendor",
+              "displayName": "New Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Item or Service Description",
+              "displayName": "Item or Service Description",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Amount in Dollars",
+              "displayName": "Amount in Dollars",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "Needed By Date",
+              "displayName": "Needed By Date",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Approved By",
+              "displayName": "Approved By",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Purchase Order Number",
+              "displayName": "Purchase Order Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Submission Idempotency Key",
+              "displayName": "Submission Idempotency Key",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Ramp Purchase Order Sync Status",
+              "displayName": "Ramp Purchase Order Sync Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "9bdf6200-a7ab-4d73-aa16-a7ecf0f6cafb",
+      "name": "7A. Record Declined Invalid Request in Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        128
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Requestor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name }}",
+            "Vendor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "New Vendor": "Yes",
+            "Department": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.department }}",
+            "Item or Service Description": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.description }}",
+            "Amount in Dollars": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_usd }}",
+            "Needed By Date": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.needed_by_date }}",
+            "Status": "HOLD_NEW_VENDOR",
+            "Approved By": "",
+            "Purchase Order Number": "",
+            "Submission Idempotency Key": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.idempotency_hash }}",
+            "Ramp Purchase Order Sync Status": "NOT_APPLICABLE"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Requestor Name",
+              "displayName": "Requestor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "New Vendor",
+              "displayName": "New Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Item or Service Description",
+              "displayName": "Item or Service Description",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Amount in Dollars",
+              "displayName": "Amount in Dollars",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "Needed By Date",
+              "displayName": "Needed By Date",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Approved By",
+              "displayName": "Approved By",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Purchase Order Number",
+              "displayName": "Purchase Order Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Submission Idempotency Key",
+              "displayName": "Submission Idempotency Key",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Ramp Purchase Order Sync Status",
+              "displayName": "Ramp Purchase Order Sync Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "a86228cd-6085-4a80-8296-fbf74f8d5dd4",
+      "name": "8A. Record Hold New Vendor in Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        320
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblepFlqsA6e85oyH"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "resolution_status": "OPEN_HOLD",
+            "amount_usd": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_usd }}",
+            "vendor_name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "vendor_id": "NEW-VENDOR-PENDING",
+            "invoice_number": "={{ 'REQ-' + String($('8A. Record Hold New Vendor in Airtable').first().json.fields?.['Request Number'] ?? $('8A. Record Hold New Vendor in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') }}",
+            "plain_english_summary": "={{ 'Paused new supplier purchase request REQ-' + String($('8A. Record Hold New Vendor in Airtable').first().json.fields?.['Request Number'] ?? $('8A. Record Hold New Vendor in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') + ' for ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name + ' (' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + ', requested by ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name + '). Collect Internal Revenue Service (IRS) Form W-9 and bank onboarding securely inside Ramp before approval. Zero tax or bank details belong in Slack.' }}",
+            "hold_reason": "NEW_VENDOR_MISSING_W9"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "amount_usd",
+              "displayName": "amount_usd",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "hold_reason",
+              "displayName": "hold_reason",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "resolution_status",
+              "displayName": "resolution_status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "plain_english_summary",
+              "displayName": "plain_english_summary",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "14bf9aec-e88d-4d2b-91a8-dcd0b76b0d16",
+      "name": "8B. Create Exception_Queue Hold (NEW_VENDOR_MISSING_W9)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        320
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ 'Placed on HOLD_NEW_VENDOR and queued in Exception_Queue (NEW_VENDOR_MISSING_W9) for ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '. Supplier must complete Form W-9 onboarding inside Ramp first.' }}",
+            "vendor_id": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "workflow_stage": "PYTHON_QC_HOLD",
+            "actor": "={{ 'Intake Policy Gate (n8n) - Requestor: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name }}",
+            "invoice_or_po_ref": "={{ 'REQ-' + String($('8A. Record Hold New Vendor in Airtable').first().json.fields?.['Request Number'] ?? $('8A. Record Hold New Vendor in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "773178bb-365e-418f-8ab5-98bb6d8c7097",
+      "name": "8C. Log New Vendor Hold to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2000,
+        320
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D0RS8C0AK",
+          "cachedResultName": "#fin-ap-approvals"
+        },
+        "text": "={{ ':pause_button: *New Vendor Onboarding Hold (No Approval Card Sent)*\\n*Request:* REQ-' + String($('8A. Record Hold New Vendor in Airtable').first().json.fields?.['Request Number'] ?? $('8A. Record Hold New Vendor in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') + '\\n*Requestor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name + ' (' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.department + ')\\n*New Vendor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name + '\\n*Amount:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '\\n*Needed By:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.needed_by_date_display + '\\n*Next Step:* Send secure supplier onboarding invite inside Ramp to collect Internal Revenue Service (IRS) Form W-9 and clear Exception_Queue hold (NEW_VENDOR_MISSING_W9). Do not post tax or bank information in Slack.' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "49c6c5e9-f151-49a3-ba2e-1815f3ead043",
+      "name": "8D. Notify #fin-ap-approvals of New Vendor Hold",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2224,
+        320
+      ],
+      "webhookId": "e4bdf86b-10ff-4bea-9a1e-81d86a3d60b3",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Requestor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name }}",
+            "Vendor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "New Vendor": "No",
+            "Department": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.department }}",
+            "Item or Service Description": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.description }}",
+            "Amount in Dollars": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_usd }}",
+            "Needed By Date": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.needed_by_date }}",
+            "Status": "PRE_APPROVED_EXPENSE",
+            "Approved By": "AUTO_PRE_APPROVED_TIER_0",
+            "Purchase Order Number": "",
+            "Submission Idempotency Key": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.idempotency_hash }}",
+            "Ramp Purchase Order Sync Status": "NOT_APPLICABLE"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Requestor Name",
+              "displayName": "Requestor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "New Vendor",
+              "displayName": "New Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Item or Service Description",
+              "displayName": "Item or Service Description",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Amount in Dollars",
+              "displayName": "Amount in Dollars",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "Needed By Date",
+              "displayName": "Needed By Date",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Approved By",
+              "displayName": "Approved By",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Purchase Order Number",
+              "displayName": "Purchase Order Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Submission Idempotency Key",
+              "displayName": "Submission Idempotency Key",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Ramp Purchase Order Sync Status",
+              "displayName": "Ramp Purchase Order Sync Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "838685eb-5453-4710-8c80-829cb0f9e5aa",
+      "name": "9A. Record Pre-Approved Tier 0 Request in Airtable",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        512
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ 'Tier 0 Existing Vendor auto-cleared ($0.01 to $999.99) with zero approval wait. Requestor: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name + ', Amount: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + ', Department: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.department + '.' }}",
+            "vendor_id": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "workflow_stage": "INTAKE_PRE_APPROVED",
+            "actor": "AUTO_PRE_APPROVED_TIER_0",
+            "invoice_or_po_ref": "={{ 'REQ-' + String($('9A. Record Pre-Approved Tier 0 Request in Airtable').first().json.fields?.['Request Number'] ?? $('9A. Record Pre-Approved Tier 0 Request in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "ddeb1249-bcc9-40f2-b924-dfa608a6f3c6",
+      "name": "9B. Log Tier 0 Pre-Approval to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        512
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D159AQL22",
+          "cachedResultName": "#fin-ap-requests"
+        },
+        "text": "={{ ':white_check_mark: *Purchase Request Auto-Cleared (Tier 0 Under $1,000.00)*\\n*Request:* REQ-' + String($('9A. Record Pre-Approved Tier 0 Request in Airtable').first().json.fields?.['Request Number'] ?? $('9A. Record Pre-Approved Tier 0 Request in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') + '\\n*Requestor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name + ' (' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.department + ')\\n*Existing Vendor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name + '\\n*Amount:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '\\n*Status:* PRE_APPROVED_EXPENSE (AUTO_PRE_APPROVED_TIER_0). No Purchase Order (PO) required for Tier 0 existing-vendor spend.' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "38dd08cb-82ee-4520-b4b9-2bc7596fe54c",
+      "name": "9C. Post Tier 0 Receipt to #fin-ap-requests",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2000,
+        512
+      ],
+      "webhookId": "c15d8725-09de-4cdf-ac15-4ef25d43657e",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Requestor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name }}",
+            "Vendor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "New Vendor": "No",
+            "Department": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.department }}",
+            "Item or Service Description": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.description }}",
+            "Amount in Dollars": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_usd }}",
+            "Needed By Date": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.needed_by_date }}",
+            "Status": "PENDING_APPROVAL",
+            "Approved By": "",
+            "Purchase Order Number": "",
+            "Submission Idempotency Key": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.idempotency_hash }}",
+            "Ramp Purchase Order Sync Status": "NOT_APPLICABLE"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Requestor Name",
+              "displayName": "Requestor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "New Vendor",
+              "displayName": "New Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Item or Service Description",
+              "displayName": "Item or Service Description",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Amount in Dollars",
+              "displayName": "Amount in Dollars",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "Needed By Date",
+              "displayName": "Needed By Date",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Approved By",
+              "displayName": "Approved By",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Purchase Order Number",
+              "displayName": "Purchase Order Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Submission Idempotency Key",
+              "displayName": "Submission Idempotency Key",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Ramp Purchase Order Sync Status",
+              "displayName": "Ramp Purchase Order Sync Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "8fdfd31a-1539-433a-9cae-534a188bb337",
+      "name": "10A. Tier 1 Write PENDING_APPROVAL Before Waiting",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        704
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ 'Write-before-act PENDING_APPROVAL saved for Tier 1 ($1,000.00 to $9,999.99). Amount: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '. Dispatching 24-hour Department Head Slack approval card.' }}",
+            "vendor_id": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "workflow_stage": "INTAKE_RECEIVED",
+            "actor": "={{ 'Intake Workflow (n8n) - Requestor: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name }}",
+            "invoice_or_po_ref": "={{ 'REQ-' + String($('10A. Tier 1 Write PENDING_APPROVAL Before Waiting').first().json.fields?.['Request Number'] ?? $('10A. Tier 1 Write PENDING_APPROVAL Before Waiting').first().json['Request Number'] ?? '0').padStart(4, '0') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "236cc823-2a44-48c9-8a64-a4a726edbd25",
+      "name": "10B. Tier 1 Log Intake Received to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        704
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D0RS8C0AK",
+          "cachedResultName": "#fin-ap-approvals"
+        },
+        "message": "={{ '*Northstar Cloud Ops - Tier 1 Purchase Request Approval (Department Head)*\\n*Request:* REQ-' + String($('10A. Tier 1 Write PENDING_APPROVAL Before Waiting').first().json.fields?.['Request Number'] ?? $('10A. Tier 1 Write PENDING_APPROVAL Before Waiting').first().json['Request Number'] ?? '0').padStart(4, '0') + '\\n*Tier:* Tier 1 ($1,000.00 to $9,999.99)\\n*Requestor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name + ' (' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.department + ')\\n*Existing Vendor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name + '\\n*Amount:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '\\n*Needed By:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.needed_by_date_display + '\\n*Business Reason:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.description + '\\n_Approval expires after 24 hours and automatically declines if unanswered. Zero tax or bank details shown._' }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "captureResponder": true,
+        "approvers": [
+          "U0D11UN5HHT"
+        ],
+        "unauthorizedReplyText": "Only authorized Northstar Cloud Ops finance approvers can approve or decline this purchase request.",
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "resumeAmount": 24
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "8f9273f0-f672-495e-9f57-7bd0be90ef8f",
+      "name": "10C. Tier 1 Send Slack Approval Card (24h Timeout)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2000,
+        704
+      ],
+      "webhookId": "b1177d04-7df6-4393-8905-3b8b3e94cf59",
+      "retryOnFail": false,
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "id": "={{ $('10A. Tier 1 Write PENDING_APPROVAL Before Waiting').first().json.id }}",
+        "options": {}
+      },
+      "id": "9824312b-751c-40e1-ac2e-3628c3d6e922",
+      "name": "10D. Tier 1 Re-Read Airtable Row After Wait",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2224,
+        704
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Post-wait live Airtable tamper check and fail-closed decision verifier (Tier 1)\nconst orig = $('3. Generate SHA-256 Submission Idempotency Key').first().json || {};\nconst created = $('10A. Tier 1 Write PENDING_APPROVAL Before Waiting').first().json || {};\nconst waitRes = $('10C. Tier 1 Send Slack Approval Card (24h Timeout)').first().json || {};\nconst liveRec = $input.item.json || {};\nconst live = liveRec.fields || liveRec;\nconst createdFields = created.fields || created;\n\nconst recordId = String(created.id || liveRec.id || '');\nconst reqNum = Number(live['Request Number'] ?? createdFields['Request Number'] ?? 0);\nconst paddedNum = String(reqNum).padStart(4, '0');\nconst reqRef = 'REQ-' + paddedNum;\nconst poNumber = 'PO-REQ-' + paddedNum;\n\nconst liveAmountCents = Math.round(Number(live['Amount in Dollars'] ?? 0) * 100);\nconst liveAmountUsd = Number((liveAmountCents / 100).toFixed(2));\nconst liveRequestor = String(live['Requestor Name'] ?? '').trim();\nconst liveVendor = String(live['Vendor Name'] ?? '').trim();\nconst liveNewVendor = String(live['New Vendor'] ?? '').trim();\nconst liveDept = String(live['Department'] ?? '').trim();\nconst liveDesc = String(live['Item or Service Description'] ?? '').trim();\nconst liveNeededBy = String(live['Needed By Date'] ?? '').trim().slice(0, 10);\nconst liveStatus = String(live['Status'] ?? '').trim();\nconst liveKey = String(live['Submission Idempotency Key'] ?? '').trim();\n\nconst waitData = waitRes.data || {};\nconst isApproved = waitData.approved === true;\nconst isExplicitDecline = waitData.approved === false;\nconst isTimeout = !isApproved && !isExplicitDecline;\n\nconst resp = waitData.responder || waitData.user || waitRes.responder || {};\nconst rName = String(resp.name || resp.real_name || resp.display_name || '').trim();\nconst rUser = resp.username ? '@' + String(resp.username).trim() : '';\nconst rId = resp.id ? '(' + String(resp.id).trim() + ')' : '';\nconst rEmail = resp.email ? ' <' + String(resp.email).trim() + '>' : '';\nconst responderCombined = ([rName, rUser, rId].filter(Boolean).join(' ').trim() + rEmail).trim();\n\nconst tamperReasons = [];\nif (liveAmountCents !== Number(orig.amount_cents)) {\n  tamperReasons.push('Amount in Dollars changed mid-wait from $' + Number(orig.amount_usd || 0).toFixed(2) + ' to $' + liveAmountUsd.toFixed(2) + '.');\n}\nif (liveRequestor !== String(orig.requestor_name || '')) {\n  tamperReasons.push('Requestor Name changed mid-wait from \"' + String(orig.requestor_name || '') + '\" to \"' + liveRequestor + '\".');\n}\nif (liveVendor !== String(orig.vendor_name || '')) {\n  tamperReasons.push('Vendor Name changed mid-wait from \"' + String(orig.vendor_name || '') + '\" to \"' + liveVendor + '\".');\n}\nif (liveNewVendor !== String(orig.new_vendor || '')) {\n  tamperReasons.push('New Vendor changed mid-wait from \"' + String(orig.new_vendor || '') + '\" to \"' + liveNewVendor + '\".');\n}\nif (liveDept !== String(orig.department || '')) {\n  tamperReasons.push('Department changed mid-wait from \"' + String(orig.department || '') + '\" to \"' + liveDept + '\".');\n}\nif (liveDesc !== String(orig.description || '')) {\n  tamperReasons.push('Item or Service Description was modified mid-wait.');\n}\nif (liveNeededBy !== String(orig.needed_by_date || '')) {\n  tamperReasons.push('Needed By Date changed mid-wait from \"' + String(orig.needed_by_date || '') + '\" to \"' + liveNeededBy + '\".');\n}\nif (liveKey !== String(orig.idempotency_hash || '')) {\n  tamperReasons.push('Submission Idempotency Key was modified mid-wait.');\n}\nif (liveStatus !== 'PENDING_APPROVAL') {\n  tamperReasons.push('Airtable Status was no longer PENDING_APPROVAL upon resume (found \"' + (liveStatus || 'blank') + '\").');\n}\n\nlet decisionOutcome = 'DECLINED_OR_TIMEOUT';\nlet finalStatus = 'DECLINED';\nlet finalApprovedBy = isTimeout ? 'SYSTEM_TIMEOUT_AUTO_DECLINE' : (responderCombined || 'Verified Slack Approver');\nlet finalPoNumber = '';\nlet finalRampSync = 'NOT_APPLICABLE';\nlet decisionSummary = '';\n\nif (tamperReasons.length > 0) {\n  decisionOutcome = 'TAMPER_OR_STALE_HALT';\n  finalStatus = 'DECLINED';\n  finalApprovedBy = 'SYSTEM_TAMPER_HALT';\n  finalPoNumber = '';\n  finalRampSync = 'NOT_APPLICABLE';\n  decisionSummary = 'Mid-wait tamper or state drift detected for ' + reqRef + ' before Purchase Order (PO) issuance. ' + tamperReasons.join(' ');\n} else if (isApproved) {\n  decisionOutcome = 'APPROVED_CLEAN';\n  finalStatus = 'APPROVED';\n  finalApprovedBy = responderCombined || 'Verified Slack Approver';\n  finalPoNumber = poNumber;\n  finalRampSync = 'PENDING_RAMP_CREATION';\n  decisionSummary = 'Tier 1 Department Head approved ' + reqRef + ' cleanly ($' + Number(orig.amount_usd || 0).toFixed(2) + '). Issued ' + poNumber + ' and queued for Ramp creation.';\n} else {\n  decisionOutcome = 'DECLINED_OR_TIMEOUT';\n  finalStatus = 'DECLINED';\n  finalApprovedBy = isTimeout ? 'SYSTEM_TIMEOUT_AUTO_DECLINE' : (responderCombined || 'Verified Slack Approver');\n  finalPoNumber = '';\n  finalRampSync = 'NOT_APPLICABLE';\n  decisionSummary = isTimeout\n    ? ('Tier 1 approval window (24 hours) expired for ' + reqRef + '. Fail-closed policy auto-declined the request with zero Purchase Order (PO) issued.')\n    : ('Tier 1 approver (' + finalApprovedBy + ') declined ' + reqRef + '. Zero Purchase Order (PO) issued.');\n}\n\nreturn {\n  json: {\n    record_id: recordId,\n    request_number: reqNum,\n    req_ref: reqRef,\n    tier_label: 'Tier 1 Department Head ($1,000.00 to $9,999.99)',\n    decision_outcome: decisionOutcome,\n    final_status: finalStatus,\n    final_approved_by: finalApprovedBy,\n    final_po_number: finalPoNumber,\n    final_ramp_sync: finalRampSync,\n    is_timeout: isTimeout,\n    requestor_name: String(orig.requestor_name || ''),\n    vendor_name: String(orig.vendor_name || ''),\n    department: String(orig.department || ''),\n    amount_usd: Number(orig.amount_usd || 0),\n    live_amount_usd: liveAmountUsd,\n    amount_formatted: '$' + Number(orig.amount_usd || 0).toFixed(2),\n    needed_by_date_display: String(orig.needed_by_date_display || ''),\n    description: String(orig.description || ''),\n    tamper_summary: tamperReasons.join(' '),\n    decision_summary: decisionSummary,\n    idempotency_hash: String(orig.idempotency_hash || ''),\n  },\n};"
+      },
+      "id": "42f80e0e-4117-4696-a74f-901c00d50125",
+      "name": "10E. Tier 1 Verify Integrity and Build Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2448,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "dec-approved-clean",
+                    "leftValue": "={{ $json.decision_outcome }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "APPROVED_CLEAN"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "APPROVED_CLEAN"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "dec-tamper-halt",
+                    "leftValue": "={{ $json.decision_outcome }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "TAMPER_OR_STALE_HALT"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "TAMPER_OR_STALE_HALT"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "dec-declined-timeout",
+                    "leftValue": "={{ $json.decision_outcome }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "DECLINED_OR_TIMEOUT"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "DECLINED_OR_TIMEOUT"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Fallback_Decline",
+          "allMatchingOutputs": false
+        }
+      },
+      "id": "1e1447f7-e6b4-4f15-85a8-b899f74cc5d9",
+      "name": "12. Route Verified Approval Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2032,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Requestor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name }}",
+            "Vendor Name": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "New Vendor": "No",
+            "Department": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.department }}",
+            "Item or Service Description": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.description }}",
+            "Amount in Dollars": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_usd }}",
+            "Needed By Date": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.needed_by_date }}",
+            "Status": "PENDING_APPROVAL",
+            "Approved By": "",
+            "Purchase Order Number": "",
+            "Submission Idempotency Key": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.idempotency_hash }}",
+            "Ramp Purchase Order Sync Status": "NOT_APPLICABLE"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Requestor Name",
+              "displayName": "Requestor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Vendor Name",
+              "displayName": "Vendor Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "New Vendor",
+              "displayName": "New Vendor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Department",
+              "displayName": "Department",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Item or Service Description",
+              "displayName": "Item or Service Description",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Amount in Dollars",
+              "displayName": "Amount in Dollars",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "Needed By Date",
+              "displayName": "Needed By Date",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Approved By",
+              "displayName": "Approved By",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Purchase Order Number",
+              "displayName": "Purchase Order Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Submission Idempotency Key",
+              "displayName": "Submission Idempotency Key",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Ramp Purchase Order Sync Status",
+              "displayName": "Ramp Purchase Order Sync Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "3ce385e7-adca-4ea1-a586-da845dd82517",
+      "name": "11A. Tier 2 Write PENDING_APPROVAL Before Waiting",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        896
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ 'Write-before-act PENDING_APPROVAL saved for Tier 2 ($10,000.00+). Amount: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '. Dispatching 48-hour Controller Elena Morales and Executive Slack approval card.' }}",
+            "vendor_id": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name }}",
+            "workflow_stage": "INTAKE_RECEIVED",
+            "actor": "={{ 'Intake Workflow (n8n) - Requestor: ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name }}",
+            "invoice_or_po_ref": "={{ 'REQ-' + String($('11A. Tier 2 Write PENDING_APPROVAL Before Waiting').first().json.fields?.['Request Number'] ?? $('11A. Tier 2 Write PENDING_APPROVAL Before Waiting').first().json['Request Number'] ?? '0').padStart(4, '0') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "3d8d969a-1a29-4040-9df0-0b8a3192a192",
+      "name": "11B. Tier 2 Log Intake Received to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        896
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D0RS8C0AK",
+          "cachedResultName": "#fin-ap-approvals"
+        },
+        "message": "={{ ':shield: *Northstar Cloud Ops - Tier 2 Executive Purchase Approval (Controller Elena Morales and Executive Sign-Off)*\\n*Request:* REQ-' + String($('11A. Tier 2 Write PENDING_APPROVAL Before Waiting').first().json.fields?.['Request Number'] ?? $('11A. Tier 2 Write PENDING_APPROVAL Before Waiting').first().json['Request Number'] ?? '0').padStart(4, '0') + '\\n*Tier:* Tier 2 ($10,000.00 or higher)\\n*Requestor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name + ' (' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.department + ')\\n*Existing Vendor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name + '\\n*Amount:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '\\n*Needed By:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.needed_by_date_display + '\\n*Business Reason:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.description + '\\n_Executive approval expires after 48 hours and automatically declines if unanswered. Zero tax or bank details shown._' }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "captureResponder": true,
+        "approvers": [
+          "U0D11UN5HHT"
+        ],
+        "unauthorizedReplyText": "Only authorized Northstar Cloud Ops executive and finance approvers can approve or decline Tier 2 purchase requests.",
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "resumeAmount": 48
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "5869b288-89fc-478d-bf27-05aca782a28c",
+      "name": "11C. Tier 2 Send Executive Approval Card (48h Timeout)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2000,
+        896
+      ],
+      "webhookId": "197241f0-7297-416c-954b-cc365b3ae1d3",
+      "retryOnFail": false,
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "id": "={{ $('11A. Tier 2 Write PENDING_APPROVAL Before Waiting').first().json.id }}",
+        "options": {}
+      },
+      "id": "a16aa265-8dbc-40b6-862f-ee8516f0794f",
+      "name": "11D. Tier 2 Re-Read Airtable Row After Wait",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2224,
+        896
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Post-wait live Airtable tamper check and fail-closed decision verifier (Tier 2)\nconst orig = $('3. Generate SHA-256 Submission Idempotency Key').first().json || {};\nconst created = $('11A. Tier 2 Write PENDING_APPROVAL Before Waiting').first().json || {};\nconst waitRes = $('11C. Tier 2 Send Executive Approval Card (48h Timeout)').first().json || {};\nconst liveRec = $input.item.json || {};\nconst live = liveRec.fields || liveRec;\nconst createdFields = created.fields || created;\n\nconst recordId = String(created.id || liveRec.id || '');\nconst reqNum = Number(live['Request Number'] ?? createdFields['Request Number'] ?? 0);\nconst paddedNum = String(reqNum).padStart(4, '0');\nconst reqRef = 'REQ-' + paddedNum;\nconst poNumber = 'PO-REQ-' + paddedNum;\n\nconst liveAmountCents = Math.round(Number(live['Amount in Dollars'] ?? 0) * 100);\nconst liveAmountUsd = Number((liveAmountCents / 100).toFixed(2));\nconst liveRequestor = String(live['Requestor Name'] ?? '').trim();\nconst liveVendor = String(live['Vendor Name'] ?? '').trim();\nconst liveNewVendor = String(live['New Vendor'] ?? '').trim();\nconst liveDept = String(live['Department'] ?? '').trim();\nconst liveDesc = String(live['Item or Service Description'] ?? '').trim();\nconst liveNeededBy = String(live['Needed By Date'] ?? '').trim().slice(0, 10);\nconst liveStatus = String(live['Status'] ?? '').trim();\nconst liveKey = String(live['Submission Idempotency Key'] ?? '').trim();\n\nconst waitData = waitRes.data || {};\nconst isApproved = waitData.approved === true;\nconst isExplicitDecline = waitData.approved === false;\nconst isTimeout = !isApproved && !isExplicitDecline;\n\nconst resp = waitData.responder || waitData.user || waitRes.responder || {};\nconst rName = String(resp.name || resp.real_name || resp.display_name || '').trim();\nconst rUser = resp.username ? '@' + String(resp.username).trim() : '';\nconst rId = resp.id ? '(' + String(resp.id).trim() + ')' : '';\nconst rEmail = resp.email ? ' <' + String(resp.email).trim() + '>' : '';\nconst responderCombined = ([rName, rUser, rId].filter(Boolean).join(' ').trim() + rEmail).trim();\n\nconst tamperReasons = [];\nif (liveAmountCents !== Number(orig.amount_cents)) {\n  tamperReasons.push('Amount in Dollars changed mid-wait from $' + Number(orig.amount_usd || 0).toFixed(2) + ' to $' + liveAmountUsd.toFixed(2) + '.');\n}\nif (liveRequestor !== String(orig.requestor_name || '')) {\n  tamperReasons.push('Requestor Name changed mid-wait from \"' + String(orig.requestor_name || '') + '\" to \"' + liveRequestor + '\".');\n}\nif (liveVendor !== String(orig.vendor_name || '')) {\n  tamperReasons.push('Vendor Name changed mid-wait from \"' + String(orig.vendor_name || '') + '\" to \"' + liveVendor + '\".');\n}\nif (liveNewVendor !== String(orig.new_vendor || '')) {\n  tamperReasons.push('New Vendor changed mid-wait from \"' + String(orig.new_vendor || '') + '\" to \"' + liveNewVendor + '\".');\n}\nif (liveDept !== String(orig.department || '')) {\n  tamperReasons.push('Department changed mid-wait from \"' + String(orig.department || '') + '\" to \"' + liveDept + '\".');\n}\nif (liveDesc !== String(orig.description || '')) {\n  tamperReasons.push('Item or Service Description was modified mid-wait.');\n}\nif (liveNeededBy !== String(orig.needed_by_date || '')) {\n  tamperReasons.push('Needed By Date changed mid-wait from \"' + String(orig.needed_by_date || '') + '\" to \"' + liveNeededBy + '\".');\n}\nif (liveKey !== String(orig.idempotency_hash || '')) {\n  tamperReasons.push('Submission Idempotency Key was modified mid-wait.');\n}\nif (liveStatus !== 'PENDING_APPROVAL') {\n  tamperReasons.push('Airtable Status was no longer PENDING_APPROVAL upon resume (found \"' + (liveStatus || 'blank') + '\").');\n}\n\nlet decisionOutcome = 'DECLINED_OR_TIMEOUT';\nlet finalStatus = 'DECLINED';\nlet finalApprovedBy = isTimeout ? 'SYSTEM_TIMEOUT_AUTO_DECLINE' : (responderCombined || 'Verified Slack Approver');\nlet finalPoNumber = '';\nlet finalRampSync = 'NOT_APPLICABLE';\nlet decisionSummary = '';\n\nif (tamperReasons.length > 0) {\n  decisionOutcome = 'TAMPER_OR_STALE_HALT';\n  finalStatus = 'DECLINED';\n  finalApprovedBy = 'SYSTEM_TAMPER_HALT';\n  finalPoNumber = '';\n  finalRampSync = 'NOT_APPLICABLE';\n  decisionSummary = 'Mid-wait tamper or state drift detected for ' + reqRef + ' before Purchase Order (PO) issuance. ' + tamperReasons.join(' ');\n} else if (isApproved) {\n  decisionOutcome = 'APPROVED_CLEAN';\n  finalStatus = 'APPROVED';\n  finalApprovedBy = responderCombined || 'Verified Slack Approver';\n  finalPoNumber = poNumber;\n  finalRampSync = 'PENDING_RAMP_CREATION';\n  decisionSummary = 'Tier 2 Executive and Controller approved ' + reqRef + ' cleanly ($' + Number(orig.amount_usd || 0).toFixed(2) + '). Issued ' + poNumber + ' and queued for Ramp creation.';\n} else {\n  decisionOutcome = 'DECLINED_OR_TIMEOUT';\n  finalStatus = 'DECLINED';\n  finalApprovedBy = isTimeout ? 'SYSTEM_TIMEOUT_AUTO_DECLINE' : (responderCombined || 'Verified Slack Approver');\n  finalPoNumber = '';\n  finalRampSync = 'NOT_APPLICABLE';\n  decisionSummary = isTimeout\n    ? ('Tier 2 executive approval window (48 hours) expired for ' + reqRef + '. Fail-closed policy auto-declined the request with zero Purchase Order (PO) issued.')\n    : ('Tier 2 approver (' + finalApprovedBy + ') declined ' + reqRef + '. Zero Purchase Order (PO) issued.');\n}\n\nreturn {\n  json: {\n    record_id: recordId,\n    request_number: reqNum,\n    req_ref: reqRef,\n    tier_label: 'Tier 2 Controller Elena Morales and Executive ($10,000.00+)',\n    decision_outcome: decisionOutcome,\n    final_status: finalStatus,\n    final_approved_by: finalApprovedBy,\n    final_po_number: finalPoNumber,\n    final_ramp_sync: finalRampSync,\n    is_timeout: isTimeout,\n    requestor_name: String(orig.requestor_name || ''),\n    vendor_name: String(orig.vendor_name || ''),\n    department: String(orig.department || ''),\n    amount_usd: Number(orig.amount_usd || 0),\n    live_amount_usd: liveAmountUsd,\n    amount_formatted: '$' + Number(orig.amount_usd || 0).toFixed(2),\n    needed_by_date_display: String(orig.needed_by_date_display || ''),\n    description: String(orig.description || ''),\n    tamper_summary: tamperReasons.join(' '),\n    decision_summary: decisionSummary,\n    idempotency_hash: String(orig.idempotency_hash || ''),\n  },\n};"
+      },
+      "id": "f1002a57-3807-4bc0-aa6b-5b5788c967c1",
+      "name": "11E. Tier 2 Verify Integrity and Build Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2448,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ 'Decision Model and Notation (DMN) Rule 1 Validation Rejection (strictly above New Vendor Hold). Zero Exception_Queue rows created. Reasons: ' + ($('3. Generate SHA-256 Submission Idempotency Key').first().json.validation_summary || 'Unrecognized route fallback.') }}",
+            "vendor_id": "={{ $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name_safe }}",
+            "workflow_stage": "PYTHON_QC_HOLD",
+            "actor": "SYSTEM_VALIDATION_REJECT",
+            "invoice_or_po_ref": "={{ 'REQ-' + String($('7A. Record Declined Invalid Request in Airtable').first().json.fields?.['Request Number'] ?? $('7A. Record Declined Invalid Request in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "a968558f-4478-4f6a-b32c-5e9522c90788",
+      "name": "7B. Log Validation Rejection to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        128
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D21K38Y48",
+          "cachedResultName": "#alert-ops-errors"
+        },
+        "text": "={{ ':warning: *Invalid Purchase Request Auto-Declined (Rule 1)*\\n*Request:* REQ-' + String($('7A. Record Declined Invalid Request in Airtable').first().json.fields?.['Request Number'] ?? $('7A. Record Declined Invalid Request in Airtable').first().json['Request Number'] ?? '0').padStart(4, '0') + '\\n*Requestor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.requestor_name_safe + '\\n*Vendor:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.vendor_name_safe + '\\n*Amount:* ' + $('3. Generate SHA-256 Submission Idempotency Key').first().json.amount_formatted + '\\n*Validation Failure:* ' + ($('3. Generate SHA-256 Submission Idempotency Key').first().json.validation_summary || 'Fallback invalid route.') + '\\n*Status:* DECLINED (SYSTEM_VALIDATION_REJECT). Zero Exception_Queue rows opened.' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "b674ae08-375e-4027-a07b-cfffca6e56bc",
+      "name": "7C. Alert #alert-ops-errors on Invalid Submission",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2000,
+        128
+      ],
+      "webhookId": "8ef92d06-28cc-4b13-9fa9-b1893c4906e7",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('12. Route Verified Approval Decision').first().json.record_id }}",
+            "Status": "APPROVED",
+            "Approved By": "={{ $('12. Route Verified Approval Decision').first().json.final_approved_by }}",
+            "Purchase Order Number": "={{ $('12. Route Verified Approval Decision').first().json.final_po_number }}",
+            "Ramp Purchase Order Sync Status": "PENDING_RAMP_CREATION"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Approved By",
+              "displayName": "Approved By",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Purchase Order Number",
+              "displayName": "Purchase Order Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Ramp Purchase Order Sync Status",
+              "displayName": "Ramp Purchase Order Sync Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false,
+          "updateAllMatches": false
+        }
+      },
+      "id": "122e8a8b-ae8a-4d54-85f8-aa86c24be96e",
+      "name": "12A. Update Airtable APPROVED with PO-REQ-XXXX",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2304,
+        512
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ $('12. Route Verified Approval Decision').first().json.decision_summary }}",
+            "vendor_id": "={{ $('12. Route Verified Approval Decision').first().json.vendor_name }}",
+            "workflow_stage": "SLACK_APPROVED",
+            "actor": "={{ $('12. Route Verified Approval Decision').first().json.final_approved_by }}",
+            "invoice_or_po_ref": "={{ $('12. Route Verified Approval Decision').first().json.final_po_number }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "9875654a-afc5-4177-ba45-4c406ec5041b",
+      "name": "12B. Log Approval to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2528,
+        512
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D159AQL22",
+          "cachedResultName": "#fin-ap-requests"
+        },
+        "text": "={{ ':white_check_mark: *Purchase Request Approved and Purchase Order (PO) Issued*\\n*Request:* ' + $('12. Route Verified Approval Decision').first().json.req_ref + '\\n*Purchase Order (PO) Number:* ' + $('12. Route Verified Approval Decision').first().json.final_po_number + '\\n*Requestor:* ' + $('12. Route Verified Approval Decision').first().json.requestor_name + ' (' + $('12. Route Verified Approval Decision').first().json.department + ')\\n*Vendor:* ' + $('12. Route Verified Approval Decision').first().json.vendor_name + '\\n*Approved Amount:* ' + $('12. Route Verified Approval Decision').first().json.amount_formatted + '\\n*Approved By:* ' + $('12. Route Verified Approval Decision').first().json.final_approved_by + '\\n*Ramp Sync Status:* PENDING_RAMP_CREATION' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "53a7bb3a-8190-4153-bff5-c1b99a411e90",
+      "name": "12C. Post Approval Receipt to #fin-ap-requests",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2752,
+        512
+      ],
+      "webhookId": "60f6be8e-4f08-4a32-84c8-588860a889c5",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('12. Route Verified Approval Decision').first().json.record_id }}",
+            "Status": "DECLINED",
+            "Approved By": "SYSTEM_TAMPER_HALT",
+            "Purchase Order Number": "",
+            "Ramp Purchase Order Sync Status": "NOT_APPLICABLE"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Approved By",
+              "displayName": "Approved By",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Purchase Order Number",
+              "displayName": "Purchase Order Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Ramp Purchase Order Sync Status",
+              "displayName": "Ramp Purchase Order Sync Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false,
+          "updateAllMatches": false
+        }
+      },
+      "id": "0985b5d4-94f4-456c-ad0c-5dbdc30db60f",
+      "name": "12D. Update Airtable DECLINED (Tamper Halt)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2304,
+        704
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblepFlqsA6e85oyH"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "resolution_status": "OPEN_HOLD",
+            "amount_usd": "={{ $('12. Route Verified Approval Decision').first().json.live_amount_usd }}",
+            "vendor_name": "={{ $('12. Route Verified Approval Decision').first().json.vendor_name }}",
+            "vendor_id": "TAMPER-HALT",
+            "invoice_number": "={{ $('12. Route Verified Approval Decision').first().json.req_ref }}",
+            "plain_english_summary": "={{ $('12. Route Verified Approval Decision').first().json.decision_summary }}",
+            "hold_reason": "MID_WAIT_TAMPER_DETECTED"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "amount_usd",
+              "displayName": "amount_usd",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "hold_reason",
+              "displayName": "hold_reason",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "resolution_status",
+              "displayName": "resolution_status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "plain_english_summary",
+              "displayName": "plain_english_summary",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "1524f991-cb0b-4fe7-bd2f-0a970a0b5ebf",
+      "name": "12E. Log Tamper to Exception_Queue",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2528,
+        704
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ $('12. Route Verified Approval Decision').first().json.decision_summary }}",
+            "vendor_id": "={{ $('12. Route Verified Approval Decision').first().json.vendor_name }}",
+            "workflow_stage": "INTAKE_TAMPER_HALT",
+            "actor": "SYSTEM_TAMPER_HALT",
+            "invoice_or_po_ref": "={{ $('12. Route Verified Approval Decision').first().json.req_ref }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "6e4b3d3c-9a9a-426b-a5ce-270db6a5cbd1",
+      "name": "12F. Log Tamper Halt to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2752,
+        704
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D21K38Y48",
+          "cachedResultName": "#alert-ops-errors"
+        },
+        "text": "={{ ':rotating_light: *MID-WAIT RECORD TAMPER DETECTED - PURCHASE ORDER (PO) HALTED*\\n*Request:* ' + $('12. Route Verified Approval Decision').first().json.req_ref + '\\n*Vendor:* ' + $('12. Route Verified Approval Decision').first().json.vendor_name + '\\n*Approved Baseline Amount:* ' + $('12. Route Verified Approval Decision').first().json.amount_formatted + '\\n*Tampered Live Airtable Amount:* $' + Number($('12. Route Verified Approval Decision').first().json.live_amount_usd || 0).toFixed(2) + '\\n*Details:* ' + $('12. Route Verified Approval Decision').first().json.tamper_summary + '\\n*Action Taken:* Halted Purchase Order (PO) issuance, set Status to DECLINED (SYSTEM_TAMPER_HALT), logged MID_WAIT_TAMPER_DETECTED in Exception_Queue, and logged INTAKE_TAMPER_HALT in Immutable_Audit_Log.' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "78423848-e6d5-4795-a0b2-faa62dbea1c4",
+      "name": "12G. Alert #alert-ops-errors on Mid-Wait Tamper",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2976,
+        704
+      ],
+      "webhookId": "12d948d6-4c91-4f43-8268-0c2ed5958324",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('12. Route Verified Approval Decision').first().json.record_id }}",
+            "Status": "DECLINED",
+            "Approved By": "={{ $('12. Route Verified Approval Decision').first().json.final_approved_by }}",
+            "Purchase Order Number": "",
+            "Ramp Purchase Order Sync Status": "NOT_APPLICABLE"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Approved By",
+              "displayName": "Approved By",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Purchase Order Number",
+              "displayName": "Purchase Order Number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "Ramp Purchase Order Sync Status",
+              "displayName": "Ramp Purchase Order Sync Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false,
+          "updateAllMatches": false
+        }
+      },
+      "id": "3162dcff-b91b-48cd-ab08-933fb193eed8",
+      "name": "12H. Update Airtable DECLINED (No Purchase Order)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2304,
+        896
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tblYduNG8ctvnp51f"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ $('12. Route Verified Approval Decision').first().json.decision_summary }}",
+            "vendor_id": "={{ $('12. Route Verified Approval Decision').first().json.vendor_name }}",
+            "workflow_stage": "SLACK_DECLINED",
+            "actor": "={{ $('12. Route Verified Approval Decision').first().json.final_approved_by }}",
+            "invoice_or_po_ref": "={{ $('12. Route Verified Approval Decision').first().json.req_ref }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "e290a4f7-868e-4661-99b8-befa898af210",
+      "name": "12I. Log Decline or Timeout to Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        2528,
+        896
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D159AQL22",
+          "cachedResultName": "#fin-ap-requests"
+        },
+        "text": "={{ ':x: *Purchase Request Declined (Zero Purchase Order (PO) Issued)*\\n*Request:* ' + $('12. Route Verified Approval Decision').first().json.req_ref + '\\n*Requestor:* ' + $('12. Route Verified Approval Decision').first().json.requestor_name + ' (' + $('12. Route Verified Approval Decision').first().json.department + ')\\n*Vendor:* ' + $('12. Route Verified Approval Decision').first().json.vendor_name + '\\n*Amount:* ' + $('12. Route Verified Approval Decision').first().json.amount_formatted + '\\n*Decision Source:* ' + $('12. Route Verified Approval Decision').first().json.final_approved_by + '\\n*Details:* ' + $('12. Route Verified Approval Decision').first().json.decision_summary }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "1c6302f9-90e8-4b94-bb01-13492e8240d0",
+      "name": "12J. Post Decline Notice to #fin-ap-requests",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        2752,
+        896
+      ],
+      "webhookId": "8ca19f49-bf70-498d-baee-9b081ae820ea",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "2174cfa5-3e9a-4620-8fb4-26abbdb162d0",
+      "name": "13A. Daily 9 AM Pacific Stalled Check Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        992
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "mode": "id",
+          "value": "appFqyUL3XAc9T3JU"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "id",
+          "value": "tbltkEsCZO92kgd41"
+        },
+        "filterByFormula": "AND({Status}='PENDING_APPROVAL', DATETIME_DIFF(NOW(), {Submitted At}, 'hours') >= 24)",
+        "options": {}
+      },
+      "id": "fdc39e91-d889-45f5-a90e-4cae62f1bc15",
+      "name": "13B. Search Pending Requests Older Than 24 Hours",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        272,
+        1120
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter out empty alwaysOutputData placeholder items and build one combined digest\nconst items = $input.all();\nconst realRows = items.filter((item) => Boolean(item && item.json && item.json.id));\n\nif (realRows.length === 0) {\n  return [{ json: { stalled_count: 0, digest_text: '' } }];\n}\n\nconst lines = realRows.map((item) => {\n  const f = item.json.fields || item.json;\n  const reqNum = String(f['Request Number'] ?? '0').padStart(4, '0');\n  const vendor = String(f['Vendor Name'] ?? 'Unknown Vendor');\n  const requestor = String(f['Requestor Name'] ?? 'Unknown Requestor');\n  const dept = String(f['Department'] ?? 'Unknown Department');\n  const amt = '$' + Number(f['Amount in Dollars'] ?? 0).toFixed(2);\n  const submitted = String(f['Submitted At'] ?? item.json.createdTime ?? 'Unknown time');\n  return '- REQ-' + reqNum + ' | ' + vendor + ' | ' + amt + ' | ' + requestor + ' (' + dept + ') | Submitted: ' + submitted;\n});\n\nconst header = ':hourglass_flowing_sand: *Daily 9:00 AM Pacific Stalled Purchase Requests Digest (' + String(realRows.length) + ' open over 24 hours)*\\n';\nconst footer = '\\n_Open Airtable Purchase_Request_Intake or respond on the active Slack approval cards in #fin-ap-approvals. Zero tax or bank details shown._';\n\nreturn [{\n  json: {\n    stalled_count: realRows.length,\n    digest_text: header + lines.join('\\n') + footer,\n  },\n}];"
+      },
+      "id": "ad3df88f-8f65-405e-9b01-50f27ccc3471",
+      "name": "13C. Count Stalled Requests and Build Single Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        1120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-stalled-gt-0",
+              "leftValue": "={{ $json.stalled_count }}",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "rightValue": 0
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0402b243-cc12-4f21-b03f-e3c56cefd911",
+      "name": "13D. Any Stalled Requests Over 24 Hours?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        720,
+        1120
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D0RS8C0AK",
+          "cachedResultName": "#fin-ap-approvals"
+        },
+        "text": "={{ $json.digest_text }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "ad853445-9f5b-4933-8dbf-7aa4daaff46f",
+      "name": "13E. Post Single Stalled Digest to #fin-ap-approvals",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        944,
+        1120
+      ],
+      "executeOnce": true,
+      "webhookId": "4ea0ae09-05a4-4271-ba5e-259079b0b194",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "1. Intake Web Form Trigger": {
+      "main": [
+        [
+          {
+            "node": "2. Normalize, Validate, and Build Fingerprint Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Normalize, Validate, and Build Fingerprint Input": {
+      "main": [
+        [
+          {
+            "node": "3. Generate SHA-256 Submission Idempotency Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Generate SHA-256 Submission Idempotency Key": {
+      "main": [
+        [
+          {
+            "node": "4. Search Existing Intake Key in Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Search Existing Intake Key in Airtable": {
+      "main": [
+        [
+          {
+            "node": "5. Is This a Duplicate Submission?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Is This a Duplicate Submission?": {
+      "main": [
+        [
+          {
+            "node": "5A. Log Duplicate Blocked to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6. Route by DMN First (F) Policy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A. Log Duplicate Blocked to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "5B. Alert #alert-ops-errors on Duplicate Submission",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Route by DMN First (F) Policy": {
+      "main": [
+        [
+          {
+            "node": "7A. Record Declined Invalid Request in Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "8A. Record Hold New Vendor in Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "9A. Record Pre-Approved Tier 0 Request in Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "10A. Tier 1 Write PENDING_APPROVAL Before Waiting",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "11A. Tier 2 Write PENDING_APPROVAL Before Waiting",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "7A. Record Declined Invalid Request in Airtable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7A. Record Declined Invalid Request in Airtable": {
+      "main": [
+        [
+          {
+            "node": "7B. Log Validation Rejection to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8A. Record Hold New Vendor in Airtable": {
+      "main": [
+        [
+          {
+            "node": "8B. Create Exception_Queue Hold (NEW_VENDOR_MISSING_W9)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8B. Create Exception_Queue Hold (NEW_VENDOR_MISSING_W9)": {
+      "main": [
+        [
+          {
+            "node": "8C. Log New Vendor Hold to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8C. Log New Vendor Hold to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "8D. Notify #fin-ap-approvals of New Vendor Hold",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9A. Record Pre-Approved Tier 0 Request in Airtable": {
+      "main": [
+        [
+          {
+            "node": "9B. Log Tier 0 Pre-Approval to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9B. Log Tier 0 Pre-Approval to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "9C. Post Tier 0 Receipt to #fin-ap-requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10A. Tier 1 Write PENDING_APPROVAL Before Waiting": {
+      "main": [
+        [
+          {
+            "node": "10B. Tier 1 Log Intake Received to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10B. Tier 1 Log Intake Received to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "10C. Tier 1 Send Slack Approval Card (24h Timeout)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10C. Tier 1 Send Slack Approval Card (24h Timeout)": {
+      "main": [
+        [
+          {
+            "node": "10D. Tier 1 Re-Read Airtable Row After Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10D. Tier 1 Re-Read Airtable Row After Wait": {
+      "main": [
+        [
+          {
+            "node": "10E. Tier 1 Verify Integrity and Build Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10E. Tier 1 Verify Integrity and Build Decision": {
+      "main": [
+        [
+          {
+            "node": "12. Route Verified Approval Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12. Route Verified Approval Decision": {
+      "main": [
+        [
+          {
+            "node": "12A. Update Airtable APPROVED with PO-REQ-XXXX",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "12D. Update Airtable DECLINED (Tamper Halt)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "12H. Update Airtable DECLINED (No Purchase Order)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "12H. Update Airtable DECLINED (No Purchase Order)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11A. Tier 2 Write PENDING_APPROVAL Before Waiting": {
+      "main": [
+        [
+          {
+            "node": "11B. Tier 2 Log Intake Received to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11B. Tier 2 Log Intake Received to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "11C. Tier 2 Send Executive Approval Card (48h Timeout)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11C. Tier 2 Send Executive Approval Card (48h Timeout)": {
+      "main": [
+        [
+          {
+            "node": "11D. Tier 2 Re-Read Airtable Row After Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11D. Tier 2 Re-Read Airtable Row After Wait": {
+      "main": [
+        [
+          {
+            "node": "11E. Tier 2 Verify Integrity and Build Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11E. Tier 2 Verify Integrity and Build Decision": {
+      "main": [
+        [
+          {
+            "node": "12. Route Verified Approval Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7B. Log Validation Rejection to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "7C. Alert #alert-ops-errors on Invalid Submission",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12A. Update Airtable APPROVED with PO-REQ-XXXX": {
+      "main": [
+        [
+          {
+            "node": "12B. Log Approval to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12B. Log Approval to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "12C. Post Approval Receipt to #fin-ap-requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12D. Update Airtable DECLINED (Tamper Halt)": {
+      "main": [
+        [
+          {
+            "node": "12E. Log Tamper to Exception_Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12E. Log Tamper to Exception_Queue": {
+      "main": [
+        [
+          {
+            "node": "12F. Log Tamper Halt to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12F. Log Tamper Halt to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "12G. Alert #alert-ops-errors on Mid-Wait Tamper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12H. Update Airtable DECLINED (No Purchase Order)": {
+      "main": [
+        [
+          {
+            "node": "12I. Log Decline or Timeout to Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12I. Log Decline or Timeout to Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "12J. Post Decline Notice to #fin-ap-requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "13A. Daily 9 AM Pacific Stalled Check Trigger": {
+      "main": [
+        [
+          {
+            "node": "13B. Search Pending Requests Older Than 24 Hours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "13B. Search Pending Requests Older Than 24 Hours": {
+      "main": [
+        [
+          {
+            "node": "13C. Count Stalled Requests and Build Single Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "13C. Count Stalled Requests and Build Single Digest": {
+      "main": [
+        [
+          {
+            "node": "13D. Any Stalled Requests Over 24 Hours?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "13D. Any Stalled Requests Over 24 Hours?": {
+      "main": [
+        [
+          {
+            "node": "13E. Post Single Stalled Digest to #fin-ap-approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "America/Los_Angeles",
+    "errorWorkflow": "rkTdSeLN4cjLf7r2",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "availableInMCP": true
+  },
+  "versionId": "440d63ea-3270-433a-a118-b1c201b77cd5",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "instanceId": "0514df1c4dbcc251bb2cf4729d4f44c3ed68bce848b1b44a2507c50c25f20a75"
+  },
+  "nodeGroups": [
+    {
+      "id": "bd61d343-115d-4e9a-b9c6-9a0502288022",
+      "name": "Validation and Duplicate Guard",
+      "nodeIds": [
+        "a4294cfc-176c-464e-8add-812b231c2fb8",
+        "57171b1e-8ff2-446e-98cd-55b64cbf60e5",
+        "c9704bbf-a113-4c45-990d-c950d1d77323"
+      ],
+      "description": "Trims inputs, enforces integer-cents math, hashes SHA-256 fingerprint, and searches Airtable."
+    },
+    {
+      "id": "796239f6-9f11-4084-8d13-54c1d21acfb9",
+      "name": "Duplicate Blocked Path",
+      "nodeIds": [
+        "72c2b9a4-17d4-448c-828a-0dc4a4fc9ea4",
+        "327b943c-fb40-4460-8ec3-9bf6cab763bc"
+      ],
+      "description": "Logs blocked duplicate submission to Immutable_Audit_Log and alerts #alert-ops-errors."
+    },
+    {
+      "id": "db2c15da-5147-489f-85aa-b30533651618",
+      "name": "Invalid Input Rejection",
+      "nodeIds": [
+        "9bdf6200-a7ab-4d73-aa16-a7ecf0f6cafb",
+        "a968558f-4478-4f6a-b32c-5e9522c90788",
+        "b674ae08-375e-4027-a07b-cfffca6e56bc"
+      ],
+      "description": "Rule 1 declines <=$0 or blank inputs above New Vendor Hold with zero Exception_Queue rows."
+    },
+    {
+      "id": "c4923497-4f93-423c-8cd6-016f5b91c6a6",
+      "name": "New Vendor Onboarding Hold",
+      "nodeIds": [
+        "a86228cd-6085-4a80-8296-fbf74f8d5dd4",
+        "14bf9aec-e88d-4d2b-91a8-dcd0b76b0d16",
+        "773178bb-365e-418f-8ab5-98bb6d8c7097",
+        "49c6c5e9-f151-49a3-ba2e-1815f3ead043"
+      ],
+      "description": "Pauses new suppliers for Form W-9 onboarding inside Ramp and logs Exception_Queue hold."
+    },
+    {
+      "id": "b824b589-387b-4af2-b72f-c29f1caad39d",
+      "name": "Tier 0 Pre-Approved Flow",
+      "nodeIds": [
+        "838685eb-5453-4710-8c80-829cb0f9e5aa",
+        "ddeb1249-bcc9-40f2-b924-dfa608a6f3c6",
+        "38dd08cb-82ee-4520-b4b9-2bc7596fe54c"
+      ],
+      "description": "Auto-clears existing vendors from $0.01 to $999.99 with zero wait and posts #fin-ap-requests receipt."
+    },
+    {
+      "id": "2897f49c-3ac8-414b-9868-693e3512a996",
+      "name": "Tier 1 Approval and Tamper Guard",
+      "nodeIds": [
+        "8fdfd31a-1539-433a-9cae-534a188bb337",
+        "236cc823-2a44-48c9-8a64-a4a726edbd25",
+        "8f9273f0-f672-495e-9f57-7bd0be90ef8f",
+        "9824312b-751c-40e1-ac2e-3628c3d6e922",
+        "42f80e0e-4117-4696-a74f-901c00d50125"
+      ],
+      "description": "Writes PENDING_APPROVAL, waits 24h in #fin-ap-approvals, re-reads Airtable, and checks tamper."
+    },
+    {
+      "id": "814d8435-1ad2-495a-a254-1aea7195d1c0",
+      "name": "Tier 2 Executive Approval and Tamper Guard",
+      "nodeIds": [
+        "3ce385e7-adca-4ea1-a586-da845dd82517",
+        "3d8d969a-1a29-4040-9df0-0b8a3192a192",
+        "5869b288-89fc-478d-bf27-05aca782a28c",
+        "a16aa265-8dbc-40b6-862f-ee8516f0794f",
+        "f1002a57-3807-4bc0-aa6b-5b5788c967c1"
+      ],
+      "description": "Writes PENDING_APPROVAL, waits 48h for Executive approval, re-reads Airtable, and checks tamper."
+    },
+    {
+      "id": "9ab9ab28-c385-4627-91f2-8ad3bd5950e2",
+      "name": "Verified Approval Fulfillment",
+      "nodeIds": [
+        "122e8a8b-ae8a-4d54-85f8-aa86c24be96e",
+        "9875654a-afc5-4177-ba45-4c406ec5041b",
+        "53a7bb3a-8190-4153-bff5-c1b99a411e90"
+      ],
+      "description": "Updates Airtable APPROVED with deterministic PO-REQ-XXXX, logs audit trail, and posts receipt."
+    },
+    {
+      "id": "cc3757b5-c4a5-4eb0-a53b-7bc4092d388d",
+      "name": "Mid-Wait Tamper Halt",
+      "nodeIds": [
+        "0985b5d4-94f4-456c-ad0c-5dbdc30db60f",
+        "1524f991-cb0b-4fe7-bd2f-0a970a0b5ebf",
+        "6e4b3d3c-9a9a-426b-a5ce-270db6a5cbd1",
+        "78423848-e6d5-4795-a0b2-faa62dbea1c4"
+      ],
+      "description": "Halts PO issuance on mid-wait edits, logs Exception_Queue and audit trail, and alerts ops."
+    },
+    {
+      "id": "c620c2fa-b995-4a7f-9b8a-4a3f7965e569",
+      "name": "Decline and Timeout Fail-Closed",
+      "nodeIds": [
+        "3162dcff-b91b-48cd-ab08-933fb193eed8",
+        "e290a4f7-868e-4661-99b8-befa898af210",
+        "1c6302f9-90e8-4b94-bb01-13492e8240d0"
+      ],
+      "description": "Fail-closed decline and timeout path updating Airtable DECLINED with blank PO number."
+    },
+    {
+      "id": "086efef1-97f2-4299-8f45-a646220fc6b1",
+      "name": "Daily Stalled Approval Digest",
+      "nodeIds": [
+        "fdc39e91-d889-45f5-a90e-4cae62f1bc15",
+        "ad3df88f-8f65-405e-9b01-50f27ccc3471",
+        "0402b243-cc12-4f21-b03f-e3c56cefd911",
+        "ad853445-9f5b-4933-8dbf-7aa4daaff46f"
+      ],
+      "description": "Checks pending approvals over 24 hours at 9 AM Pacific and sends one digest only if non-empty."
+    }
+  ],
+  "id": "aBZJPNKcHX2Y1fmv",
+  "tags": []
+}
