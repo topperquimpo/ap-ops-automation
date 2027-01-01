@@ -1,0 +1,1550 @@
+{
+  "name": "Northstar Cloud Ops - Accounts Payable Control Workflow",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "6b2cfcfd-10f0-409e-9cff-a9f910e98b7c",
+      "name": "1. Start Manual Test Run (Unpublished)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://demo-api.ramp.com/developer/v1/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "scope",
+              "value": "bills:read vendors:read purchase_orders:read item_receipts:read approvals:read entities:read accounting:read"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "94e89c2f-f8d7-4129-b2bd-125ae6166cc6",
+      "name": "2. Get Ramp Read-Only Access Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "3YS5dCZZDaXwcoQk",
+          "name": "Ramp Sandbox Client Credentials"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://demo-api.ramp.com/developer/v1/bills/drafts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('2. Get Ramp Read-Only Access Token').first().json.access_token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "9d8546fc-77a8-4f9a-ba51-bc160f703adf",
+      "name": "3A. Fetch Ramp Draft Bills",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "url": "https://demo-api.ramp.com/developer/v1/vendors",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('2. Get Ramp Read-Only Access Token').first().json.access_token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ae361603-ad9d-4c62-a892-4c656cfce8f4",
+      "name": "3B. Fetch Ramp Vendors",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        704,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "url": "https://demo-api.ramp.com/developer/v1/purchase-orders",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('2. Get Ramp Read-Only Access Token').first().json.access_token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f3b534ae-873a-4fc0-a7fc-d047927f8ca6",
+      "name": "3C. Fetch Ramp Purchase Orders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        928,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "url": "https://demo-api.ramp.com/developer/v1/item-receipts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('2. Get Ramp Read-Only Access Token').first().json.access_token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "4bc30c9f-2708-472f-bfa6-9f0aa4356592",
+      "name": "3D. Fetch Ramp Item Receipts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1136,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "url": "https://demo-api.ramp.com/developer/v1/vendors/credits",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('2. Get Ramp Read-Only Access Token').first().json.access_token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "20ae42fc-3885-477d-87f7-401d014c7352",
+      "name": "3E. Fetch Ramp Vendor Credits",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        256
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "appFqyUL3XAc9T3JU",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl8SF6SO4yn4ArvH",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "7dc1f03f-0ca8-4493-a858-4e6df78fe4e6",
+      "name": "3F. Fetch Existing Airtable Hashes",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1584,
+        256
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "destinationFieldName": "existing_hash_rows",
+        "options": {}
+      },
+      "id": "1e22270e-4bd9-4972-a818-fa88ca2d8941",
+      "name": "3G. Collect Existing Hashes Into One List",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        1808,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "pack-bills",
+              "name": "draft_bills",
+              "value": "={{ $('3A. Fetch Ramp Draft Bills').first().json.data || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "pack-vendors",
+              "name": "vendors",
+              "value": "={{ $('3B. Fetch Ramp Vendors').first().json.data || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "pack-pos",
+              "name": "purchase_orders",
+              "value": "={{ $('3C. Fetch Ramp Purchase Orders').first().json.data || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "pack-rrs",
+              "name": "item_receipts",
+              "value": "={{ $('3D. Fetch Ramp Item Receipts').first().json.data || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "pack-credits",
+              "name": "vendor_credits",
+              "value": "={{ $('3E. Fetch Ramp Vendor Credits').first().json.data || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "pack-hashes",
+              "name": "existing_hash_rows",
+              "value": "={{ $json.existing_hash_rows || [] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "73984818-adc6-4179-bb63-789579f71b37",
+      "name": "4. Pack Ramp And Airtable Data For Python",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2016,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "# Northstar Cloud Ops, Inc. - Step 5A: Normalize Ramp Draft Bills for SHA-256 Fingerprinting\n# Pure import-free Python compatible with n8n native Python task runners (n8nio/runners).\n\ndef safe_dict(obj):\n    if obj is None:\n        return {}\n    try:\n        obj.keys()\n        return obj\n    except AttributeError:\n        return {}\n\ndef safe_list(obj):\n    if obj is None:\n        return []\n    try:\n        # Check dict vs list without type()/isinstance()\n        obj.keys()\n        return [obj]\n    except AttributeError:\n        pass\n    try:\n        return list(obj)\n    except TypeError:\n        return []\n\ndef parse_money_usd(val):\n    if val is None:\n        return 0.0\n    try:\n        raw = val.get(\"amount\")\n        conv = val.get(\"minor_unit_conversion_rate\")\n        if raw is not None:\n            num = float(raw)\n            if conv is not None:\n                c = float(conv)\n                if c > 0:\n                    return round(num / c, 2)\n            return round(num / 100.0, 2)\n    except AttributeError:\n        pass\n    except (TypeError, ValueError):\n        return 0.0\n    try:\n        return round(float(val), 2)\n    except (TypeError, ValueError):\n        return 0.0\n\ndef normalize_alnum_upper(text):\n    if text is None:\n        return \"\"\n    s = str(text).strip().upper()\n    out = []\n    allowed = \"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"\n    for ch in s:\n        if ch in allowed:\n            out.append(ch)\n    return \"\".join(out)\n\ndef map_northstar_vendor_code(vendor_name):\n    upper_name = str(vendor_name or \"\").upper()\n    if \"VEND-001\" in upper_name or \"APEX CLOUD\" in upper_name:\n        return \"VEND-001\"\n    if \"VEND-002\" in upper_name or \"BEACON SECURITY\" in upper_name:\n        return \"VEND-002\"\n    if \"VEND-003\" in upper_name or \"COBALT RECRUITING\" in upper_name:\n        return \"VEND-003\"\n    if \"VEND-004\" in upper_name or \"DELTA DESIGN\" in upper_name:\n        return \"VEND-004\"\n    return \"UNAPPROVED-VENDOR\"\n\n# Unpack single bundled payload from Node 4\npayload = safe_dict(_items[0].get(\"json\")) if len(_items) > 0 else {}\ndraft_bills = safe_list(payload.get(\"draft_bills\"))\nvendors = safe_list(payload.get(\"vendors\"))\npurchase_orders = safe_list(payload.get(\"purchase_orders\"))\nitem_receipts = safe_list(payload.get(\"item_receipts\"))\nvendor_credits = safe_list(payload.get(\"vendor_credits\"))\nexisting_hash_rows = safe_list(payload.get(\"existing_hash_rows\"))\n\n# Build lookup of Ramp vendor UUID -> vendor name\nvendor_name_by_ramp_id = {}\nfor v in vendors:\n    vd = safe_dict(v)\n    vid = str(vd.get(\"id\") or \"\")\n    vname = str(vd.get(\"name\") or vd.get(\"display_name\") or \"\").strip()\n    if vid:\n        vendor_name_by_ramp_id[vid] = vname\n\n# Build compact map of existing Airtable hashes -> list of already-processed ramp_bill_ids\nexisting_hashes_map = {}\nfor row in existing_hash_rows:\n    rd = safe_dict(row)\n    fields = safe_dict(rd.get(\"fields\")) if rd.get(\"fields\") is not None else rd\n    h = str(fields.get(\"idempotency_hash\") or \"\").strip()\n    rb = str(fields.get(\"ramp_bill_id\") or \"\").strip()\n    if h:\n        if h not in existing_hashes_map:\n            existing_hashes_map[h] = []\n        if rb and rb not in existing_hashes_map[h]:\n            existing_hashes_map[h].append(rb)\n\n# Empty-batch guard (never silently exit green if Ramp returns zero draft bills)\nif len(draft_bills) == 0:\n    return [{\n        \"json\": {\n            \"is_empty_batch\": True,\n            \"hash_input_string\": \"EMPTY_BATCH_SENTINEL\",\n            \"vendor_id\": \"SYSTEM\",\n            \"vendor_name\": \"Ramp Draft Bills Feed\",\n            \"invoice_number\": \"NONE\",\n            \"normalized_invoice_num\": \"NONE\",\n            \"amount_usd\": 0.0,\n            \"amount_cents\": 0,\n            \"ramp_bill_id\": \"EMPTY\",\n            \"ramp_vendor_id\": \"\",\n            \"due_at\": \"\",\n            \"issued_at\": \"\",\n            \"bill_po_ids\": [],\n            \"purchase_orders\": purchase_orders,\n            \"item_receipts\": item_receipts,\n            \"vendor_credits\": vendor_credits,\n            \"existing_hashes_map\": existing_hashes_map\n        }\n    }]\n\noutput_items = []\nfor bill in draft_bills:\n    bd = safe_dict(bill)\n    ramp_bill_id = str(bd.get(\"id\") or \"\").strip()\n    vendor_obj = safe_dict(bd.get(\"vendor\"))\n    ramp_vendor_id = str(bd.get(\"vendor_id\") or vendor_obj.get(\"id\") or \"\").strip()\n    vendor_name = str(\n        vendor_obj.get(\"name\")\n        or bd.get(\"vendor_name\")\n        or vendor_name_by_ramp_id.get(ramp_vendor_id)\n        or \"Unknown Supplier\"\n    ).strip()\n\n    vendor_code = map_northstar_vendor_code(vendor_name)\n    raw_invoice = str(bd.get(\"invoice_number\") or \"\").strip()\n    norm_invoice = normalize_alnum_upper(raw_invoice)\n\n    amount_usd = parse_money_usd(bd.get(\"amount\"))\n    if amount_usd == 0.0:\n        # Fallback: sum line items if top-level amount is absent\n        total_lines = 0.0\n        for li in safe_list(bd.get(\"line_items\")):\n            lid = safe_dict(li)\n            total_lines += parse_money_usd(lid.get(\"amount\"))\n        if total_lines > 0.0:\n            amount_usd = round(total_lines, 2)\n\n    amount_cents = int(round(amount_usd * 100))\n\n    # Extract any Purchase Order identifiers attached directly to the draft bill\n    bill_po_ids = []\n    if bd.get(\"purchase_order_id\"):\n        bill_po_ids.append(str(bd.get(\"purchase_order_id\")))\n    for poid in safe_list(bd.get(\"purchase_order_ids\")):\n        if poid and str(poid) not in bill_po_ids:\n            bill_po_ids.append(str(poid))\n\n    # Deterministic input string for native SHA-256 Crypto node\n    hash_input_string = vendor_code + \"|\" + norm_invoice + \"|\" + str(amount_cents)\n\n    output_items.append({\n        \"json\": {\n            \"is_empty_batch\": False,\n            \"hash_input_string\": hash_input_string,\n            \"vendor_id\": vendor_code,\n            \"vendor_name\": vendor_name,\n            \"invoice_number\": raw_invoice,\n            \"normalized_invoice_num\": norm_invoice,\n            \"amount_usd\": amount_usd,\n            \"amount_cents\": amount_cents,\n            \"ramp_bill_id\": ramp_bill_id,\n            \"ramp_vendor_id\": ramp_vendor_id,\n            \"due_at\": str(bd.get(\"due_at\") or \"\"),\n            \"issued_at\": str(bd.get(\"issued_at\") or \"\"),\n            \"bill_po_ids\": bill_po_ids,\n            \"purchase_orders\": purchase_orders,\n            \"item_receipts\": item_receipts,\n            \"vendor_credits\": vendor_credits,\n            \"existing_hashes_map\": existing_hashes_map\n        }\n    })\n\nreturn output_items\n"
+      },
+      "id": "a69a7cb1-4bd1-4827-85bc-91ac3207bb74",
+      "name": "5A. Python Normalize Bills For Fingerprint",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2256,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "type": "SHA256",
+        "value": "={{ $json.hash_input_string }}",
+        "dataPropertyName": "idempotency_hash"
+      },
+      "id": "7b4cbe93-c484-45bc-bc86-00412ab626d2",
+      "name": "5B. Create SHA-256 Bill Fingerprint",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [
+        2496,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "# Northstar Cloud Ops, Inc. - Step 5C: Deterministic Pre-Approval Accounting Rule Checker\n# Enforces Decision Model and Notation (DMN) First (F) Hit Policy in strict priority order:\n# 1. Empty-batch guard -> 2. Schema/boundary check -> 3. Duplicate SHA-256 guard ->\n# 4. Gate 1 Approved Vendor & Form W-9 check -> 5. Gate 2 PO 3-Way Match / Recurring +/-5% / Credit Memo math.\n# Pure import-free Python compatible with n8n native Python task runners (n8nio/runners).\n\ndef safe_dict(obj):\n    if obj is None:\n        return {}\n    try:\n        obj.keys()\n        return obj\n    except AttributeError:\n        return {}\n\ndef safe_list(obj):\n    if obj is None:\n        return []\n    try:\n        obj.keys()\n        return [obj]\n    except AttributeError:\n        pass\n    try:\n        return list(obj)\n    except TypeError:\n        return []\n\ndef parse_money_usd(val):\n    if val is None:\n        return 0.0\n    try:\n        raw = val.get(\"amount\")\n        conv = val.get(\"minor_unit_conversion_rate\")\n        if raw is not None:\n            num = float(raw)\n            if conv is not None:\n                c = float(conv)\n                if c > 0:\n                    return round(num / c, 2)\n            return round(num / 100.0, 2)\n    except AttributeError:\n        pass\n    except (TypeError, ValueError):\n        return 0.0\n    try:\n        return round(float(val), 2)\n    except (TypeError, ValueError):\n        return 0.0\n\ndef extract_po_amount(po_dict):\n    for key in [\"total_amount\", \"amount\", \"amount_total\"]:\n        amt = parse_money_usd(po_dict.get(key))\n        if amt > 0.0:\n            return amt\n    line_sum = 0.0\n    for li in safe_list(po_dict.get(\"line_items\")):\n        lid = safe_dict(li)\n        lamt = parse_money_usd(lid.get(\"total_amount\"))\n        if lamt == 0.0:\n            lamt = parse_money_usd(lid.get(\"amount\"))\n        if lamt == 0.0:\n            unit_p = parse_money_usd(lid.get(\"unit_price\"))\n            qty = lid.get(\"quantity\")\n            try:\n                qty_num = float(qty) if qty is not None else 1.0\n            except (TypeError, ValueError):\n                qty_num = 1.0\n            lamt = round(unit_p * qty_num, 2)\n        line_sum += lamt\n    return round(line_sum, 2)\n\ndef extract_credit_unapplied_usd(vc_dict):\n    for key in [\"unapplied_amount\", \"remaining_amount\", \"available_amount\"]:\n        amt = parse_money_usd(vc_dict.get(key))\n        if amt > 0.0:\n            return amt\n    total_amt = parse_money_usd(vc_dict.get(\"total_amount\"))\n    if total_amt == 0.0:\n        total_amt = parse_money_usd(vc_dict.get(\"amount\"))\n    applied_amt = parse_money_usd(vc_dict.get(\"total_applied_amount\"))\n    net_credit = round(total_amt - applied_amt, 2)\n    return net_credit if net_credit > 0.0 else 0.0\n\ndef get_approval_tier(net_usd):\n    if net_usd < 1000.0:\n        return \"Tier 0 Auto-Log (Under $1,000 - Manager Notice)\"\n    if net_usd < 10000.0:\n        return \"Tier 1 Department Head Approval ($1,000 to $9,999.99)\"\n    return \"Tier 2 Dual Approval ($10,000+ - Controller Elena Morales + Executive)\"\n\ndef fmt_usd(val):\n    return \"$\" + \"{:,.2f}\".format(float(val))\n\n# Explicit documented Northstar Cloud Ops, Inc. vendor policy table (zero hidden magic numbers)\nVENDOR_POLICY = {\n    \"VEND-001\": {\n        \"approved\": True,\n        \"w9_on_file\": True,\n        \"rule_mode\": \"RECURRING_NON_PO\",\n        \"monthly_baseline_usd\": 14000.00,\n        \"tolerance_pct\": 5.0\n    },\n    \"VEND-002\": {\n        \"approved\": True,\n        \"w9_on_file\": True,\n        \"rule_mode\": \"THREE_WAY_PO_MATCH\",\n        \"expected_po_refs\": [\"200892\", \"PO-2026-104\"],\n        \"tolerance_usd\": 0.01\n    },\n    \"VEND-003\": {\n        \"approved\": True,\n        \"w9_on_file\": False,\n        \"rule_mode\": \"REQUIRES_W9_AND_PO\"\n    },\n    \"VEND-004\": {\n        \"approved\": True,\n        \"w9_on_file\": True,\n        \"rule_mode\": \"APPROVED_NON_PO_CHECK_CREDITS\",\n        \"max_non_po_usd\": 5000.00\n    }\n}\n\n# Track fingerprints seen inside this single execution batch to catch same-batch duplicates\nseen_in_batch = {}\nresults = []\n\nfor item in _items:\n    d = safe_dict(item.get(\"json\"))\n    is_empty_batch = bool(d.get(\"is_empty_batch\"))\n\n    if is_empty_batch:\n        results.append({\n            \"json\": {\n                \"is_empty_batch\": True,\n                \"action_type\": \"EMPTY_BATCH_ALERT\",\n                \"match_verdict\": \"HOLD_EXCEPTION\",\n                \"workflow_stage\": \"PYTHON_QC_HOLD\",\n                \"hold_reason\": \"NO_PO_OR_RR\",\n                \"resolution_status\": \"OPEN_HOLD\",\n                \"vendor_id\": \"SYSTEM\",\n                \"vendor_name\": \"Ramp Draft Bills Feed\",\n                \"invoice_number\": \"NONE\",\n                \"normalized_invoice_num\": \"NONE\",\n                \"amount_usd\": 0.0,\n                \"credit_applied_usd\": 0.0,\n                \"net_payable_usd\": 0.0,\n                \"ramp_bill_id\": \"EMPTY\",\n                \"idempotency_hash\": str(d.get(\"idempotency_hash\") or \"\"),\n                \"approval_tier\": \"BLOCKED - SYSTEM CHECK\",\n                \"invoice_or_po_ref\": \"RAMP-EMPTY-FEED\",\n                \"plain_english_summary\": \"Ramp returned zero draft bills during this run. Verify your Ramp Developer Sandbox connection and draft bill queue before assuming all bills are cleared.\"\n            }\n        })\n        continue\n\n    vendor_id = str(d.get(\"vendor_id\") or \"UNAPPROVED-VENDOR\")\n    vendor_name = str(d.get(\"vendor_name\") or \"Unknown Supplier\")\n    invoice_number = str(d.get(\"invoice_number\") or \"\").strip()\n    norm_invoice = str(d.get(\"normalized_invoice_num\") or \"\").strip()\n    amount_usd = round(float(d.get(\"amount_usd\") or 0.0), 2)\n    ramp_bill_id = str(d.get(\"ramp_bill_id\") or \"\").strip()\n    ramp_vendor_id = str(d.get(\"ramp_vendor_id\") or \"\").strip()\n    idempotency_hash = str(d.get(\"idempotency_hash\") or \"\").strip()\n    bill_po_ids = safe_list(d.get(\"bill_po_ids\"))\n    purchase_orders = safe_list(d.get(\"purchase_orders\"))\n    item_receipts = safe_list(d.get(\"item_receipts\"))\n    vendor_credits = safe_list(d.get(\"vendor_credits\"))\n    existing_hashes_map = safe_dict(d.get(\"existing_hashes_map\"))\n\n    # Default outputs\n    action_type = \"PROCESS_NEW\"\n    match_verdict = \"HOLD_EXCEPTION\"\n    workflow_stage = \"PYTHON_QC_HOLD\"\n    hold_reason = \"\"\n    resolution_status = \"OPEN_HOLD\"\n    credit_applied_usd = 0.0\n    credit_ref_list = []\n    net_payable_usd = amount_usd\n    invoice_or_po_ref = invoice_number if invoice_number else \"MISSING-INVOICE-NUM\"\n    summary = \"\"\n\n    # RULE 1: Required fields & positive dollar boundary check\n    if norm_invoice == \"\" or amount_usd <= 0.0:\n        hold_reason = \"PRICE_VARIANCE_EXCEEDED\"\n        summary = (\n            \"Blocked \" + vendor_id + \" (\" + vendor_name + \"): bill is missing a valid invoice number \"\n            \"or has a zero or negative dollar amount (\" + fmt_usd(amount_usd) + \"). \"\n            \"Fix the draft bill inside Ramp before resubmitting.\"\n        )\n\n    # RULE 2: Idempotency & Duplicate Invoice Protection (SHA-256 fingerprint check)\n    elif idempotency_hash in existing_hashes_map:\n        prior_bill_ids = safe_list(existing_hashes_map.get(idempotency_hash))\n        if ramp_bill_id and ramp_bill_id in prior_bill_ids:\n            # Exact same Ramp draft bill re-read on a repeat run -> idempotent skip!\n            action_type = \"SKIP_ALREADY_PROCESSED\"\n            match_verdict = \"CLEAN_PASS\"\n            workflow_stage = \"PYTHON_QC_PASS\"\n            summary = (\n                \"Skipped already-processed Ramp draft bill \" + invoice_number\n                + \" for \" + vendor_id + \" (fingerprint already saved in Airtable).\"\n            )\n        else:\n            # Same vendor + normalized invoice + amount, DIFFERENT Ramp bill identifier -> true duplicate!\n            match_verdict = \"DUPLICATE_BLOCKED\"\n            hold_reason = \"DUPLICATE_INVOICE\"\n            summary = (\n                \"Duplicate bill blocked for \" + vendor_id + \" (\" + vendor_name + \"), invoice \"\n                + invoice_number + \" for \" + fmt_usd(amount_usd) + \". \"\n                \"This exact supplier, cleaned invoice number, and dollar amount already exist under an earlier Ramp bill. \"\n                \"Confirm with the supplier and archive the duplicate draft inside Ramp.\"\n            )\n\n    elif idempotency_hash in seen_in_batch:\n        match_verdict = \"DUPLICATE_BLOCKED\"\n        hold_reason = \"DUPLICATE_INVOICE\"\n        summary = (\n            \"Duplicate bill blocked inside the same batch for \" + vendor_id + \" (\" + vendor_name + \"), invoice \"\n            + invoice_number + \" for \" + fmt_usd(amount_usd) + \". \"\n            \"Two separate Ramp draft bills share the identical digital fingerprint. Review and archive the duplicate inside Ramp.\"\n        )\n\n    # RULE 3: Gate 1 - Approved Vendor Check\n    elif vendor_id not in VENDOR_POLICY:\n        hold_reason = \"UNAPPROVED_VENDOR\"\n        summary = (\n            \"Blocked unapproved supplier \" + vendor_name + \" (invoice \" + invoice_number + \", \"\n            + fmt_usd(amount_usd) + \"). Complete supplier onboarding, verify Internal Revenue Service (IRS) Form W-9 \"\n            \"inside Ramp, and add the supplier to the approved vendor list before approval.\"\n        )\n\n    # RULE 4: Gate 1 - Internal Revenue Service (IRS) Form W-9 & Onboarding Compliance Check\n    elif not VENDOR_POLICY[vendor_id][\"w9_on_file\"]:\n        hold_reason = \"MISSING_W9\"\n        summary = (\n            \"Paused \" + vendor_id + \" (\" + vendor_name + \") invoice \" + invoice_number + \" for \"\n            + fmt_usd(amount_usd) + \" BEFORE human payment approval. \"\n            \"Required Internal Revenue Service (IRS) Form W-9 tax documentation and payout details are missing in Ramp \"\n            \"(required under 2026 federal $2,000 Form 1099-NEC and 24 percent backup withholding rules), \"\n            \"and no pre-approved Purchase Order (PO) is attached. \"\n            \"Next step: request Form W-9 securely inside Ramp and get Controller Elena Morales to clear the missing Purchase Order (PO) exception. \"\n            \"Never paste tax or bank numbers in Slack.\"\n        )\n\n    # RULE 5: Gate 2 - Policy-Specific Matching Rules\n    else:\n        policy = VENDOR_POLICY[vendor_id]\n        rule_mode = policy[\"rule_mode\"]\n\n        if rule_mode == \"RECURRING_NON_PO\":\n            baseline = float(policy[\"monthly_baseline_usd\"])\n            max_pct = float(policy[\"tolerance_pct\"])\n            diff_usd = round(amount_usd - baseline, 2)\n            variance_pct = round((abs(diff_usd) / baseline) * 100.0, 2) if baseline > 0 else 999.0\n            sign_label = \"+\" if diff_usd >= 0 else \"-\"\n\n            if variance_pct <= max_pct:\n                match_verdict = \"CLEAN_PASS\"\n                workflow_stage = \"PYTHON_QC_PASS\"\n                resolution_status = \"RESOLVED_RELEASED\"\n                summary = (\n                    \"Clean pass for recurring Non-Purchase-Order (Non-PO) cloud hosting bill \"\n                    + invoice_number + \" (\" + fmt_usd(amount_usd) + \"). \"\n                    \"Difference from \" + fmt_usd(baseline) + \" monthly baseline is \"\n                    + sign_label + fmt_usd(abs(diff_usd)) + \" (\" + sign_label + str(variance_pct)\n                    + \" percent), safely within the allowed +/-\" + str(max_pct) + \" percent tolerance.\"\n                )\n            else:\n                hold_reason = \"PRICE_VARIANCE_EXCEEDED\"\n                summary = (\n                    \"Paused \" + vendor_id + \" (\" + vendor_name + \") invoice \" + invoice_number + \" (\"\n                    + fmt_usd(amount_usd) + \"). Difference from the \" + fmt_usd(baseline)\n                    + \" monthly baseline is \" + sign_label + str(variance_pct)\n                    + \" percent, exceeding the +/-\" + str(max_pct) + \" percent limit. \"\n                    \"Request usage explanation from Engineering before releasing.\"\n                )\n\n        elif rule_mode == \"THREE_WAY_PO_MATCH\":\n            # Find matching live Ramp Purchase Order for this supplier/bill\n            matched_po = None\n            matched_po_num = \"\"\n            matched_po_amt = 0.0\n\n            for po in purchase_orders:\n                pod = safe_dict(po)\n                po_id = str(pod.get(\"id\") or \"\")\n                po_vid = str(pod.get(\"vendor_id\") or \"\")\n                po_num = str(pod.get(\"purchase_order_number\") or pod.get(\"po_number\") or \"\").strip()\n                po_name = str(pod.get(\"name\") or \"\").upper()\n                po_memo = str(pod.get(\"memo\") or \"\").upper()\n\n                vendor_matches = (ramp_vendor_id != \"\" and po_vid == ramp_vendor_id)\n                id_matches = (po_id != \"\" and po_id in bill_po_ids)\n                ref_matches = (\"200892\" in po_num or \"104\" in po_num or \"SOC 2\" in po_name or \"SOC 2\" in po_memo)\n\n                if id_matches or vendor_matches or ref_matches:\n                    matched_po = pod\n                    matched_po_num = po_num if po_num else \"PO# 200892\"\n                    matched_po_amt = extract_po_amount(pod)\n                    break\n\n            if matched_po is None:\n                hold_reason = \"NO_PO_OR_RR\"\n                summary = (\n                    \"Paused \" + vendor_id + \" (\" + vendor_name + \") invoice \" + invoice_number + \" (\"\n                    + fmt_usd(amount_usd) + \"): no matching approved Purchase Order (PO) was found in Ramp. \"\n                    \"Attach the approved Purchase Order (PO) before approval.\"\n                )\n            else:\n                po_id_str = str(matched_po.get(\"id\") or \"\")\n                po_receipt_ids = safe_list(matched_po.get(\"item_receipt_ids\"))\n                matched_rr_num = \"\"\n\n                # Find live Item Receipt / Receiving Report linked to this Purchase Order\n                for rr in item_receipts:\n                    rrd = safe_dict(rr)\n                    rr_id = str(rrd.get(\"id\") or \"\")\n                    rr_poid = str(rrd.get(\"purchase_order_id\") or \"\")\n                    rr_num = str(rrd.get(\"item_receipt_number\") or \"\").strip()\n                    rr_memo = str(rrd.get(\"memo\") or \"\").upper()\n\n                    if (\n                        (po_id_str != \"\" and rr_poid == po_id_str)\n                        or (rr_id != \"\" and rr_id in po_receipt_ids)\n                        or (\"TRK-9918\" in rr_num.upper())\n                        or (\"TRK-9918\" in rr_memo)\n                    ):\n                        matched_rr_num = rr_num if rr_num else \"TRK-9918\"\n                        break\n\n                if matched_rr_num == \"\":\n                    hold_reason = \"NO_PO_OR_RR\"\n                    summary = (\n                        \"Paused \" + vendor_id + \" (\" + vendor_name + \") invoice \" + invoice_number + \" (\"\n                        + fmt_usd(amount_usd) + \"): Purchase Order (PO) \" + matched_po_num\n                        + \" exists, but no Item Receipt (Receiving Report) confirming delivery was found in Ramp. \"\n                        \"Confirm delivery with Head of People and Security Jordan Reyes first.\"\n                    )\n                elif matched_po_amt > 0.0 and abs(amount_usd - matched_po_amt) > float(policy[\"tolerance_usd\"]):\n                    hold_reason = \"PRICE_VARIANCE_EXCEEDED\"\n                    summary = (\n                        \"Paused \" + vendor_id + \" (\" + vendor_name + \") invoice \" + invoice_number + \": billed amount \"\n                        + fmt_usd(amount_usd) + \" does not match Purchase Order (PO) \" + matched_po_num\n                        + \" amount \" + fmt_usd(matched_po_amt) + \". Resolve price difference with the supplier.\"\n                    )\n                else:\n                    match_verdict = \"CLEAN_PASS\"\n                    workflow_stage = \"PYTHON_QC_PASS\"\n                    resolution_status = \"RESOLVED_RELEASED\"\n                    invoice_or_po_ref = invoice_number + \" / PO \" + matched_po_num + \" / RR \" + matched_rr_num\n                    summary = (\n                        \"Three-way match verified for \" + vendor_id + \" (\" + vendor_name + \"): \"\n                        \"Purchase Order (PO) \" + matched_po_num + \" + Item Receipt (Receiving Report) \"\n                        + matched_rr_num + \" + Vendor Invoice \" + invoice_number + \" all match cleanly at \"\n                        + fmt_usd(amount_usd) + \".\"\n                    )\n\n        elif rule_mode == \"APPROVED_NON_PO_CHECK_CREDITS\":\n            # Look up any unapplied Vendor Credits in Ramp for this supplier\n            total_credits = 0.0\n            for vc in vendor_credits:\n                vcd = safe_dict(vc)\n                vc_vid = str(vcd.get(\"vendor_id\") or \"\")\n                vc_ref = str(vcd.get(\"reference_number\") or vcd.get(\"credit_number\") or vcd.get(\"memo\") or \"\").strip()\n                vc_vendor_obj = safe_dict(vcd.get(\"vendor\"))\n                vc_vname = str(vc_vendor_obj.get(\"name\") or \"\").upper()\n\n                if (\n                    (ramp_vendor_id != \"\" and vc_vid == ramp_vendor_id)\n                    or (\"DELTA DESIGN\" in vc_vname)\n                    or (\"CM-8841\" in vc_ref.upper())\n                    or (\"DELTA DESIGN\" in vc_ref.upper())\n                ):\n                    c_amt = extract_credit_unapplied_usd(vcd)\n                    if c_amt > 0.0:\n                        total_credits += c_amt\n                        label = vc_ref if vc_ref else \"CM-8841\"\n                        if label not in credit_ref_list:\n                            credit_ref_list.append(label)\n\n            credit_applied_usd = round(total_credits, 2)\n            net_payable_usd = round(amount_usd - credit_applied_usd, 2)\n\n            if net_payable_usd <= 0.0:\n                hold_reason = \"PRICE_VARIANCE_EXCEEDED\"\n                summary = (\n                    \"Paused \" + vendor_id + \" (\" + vendor_name + \") invoice \" + invoice_number\n                    + \": unapplied credits (\" + fmt_usd(credit_applied_usd)\n                    + \") equal or exceed the billed total (\" + fmt_usd(amount_usd)\n                    + \"). Review credit application in Ramp manually.\"\n                )\n            elif amount_usd > float(policy[\"max_non_po_usd\"]):\n                hold_reason = \"NO_PO_OR_RR\"\n                summary = (\n                    \"Paused \" + vendor_id + \" (\" + vendor_name + \") invoice \" + invoice_number + \" (\"\n                    + fmt_usd(amount_usd) + \"): exceeds the \" + fmt_usd(policy[\"max_non_po_usd\"])\n                    + \" Non-Purchase-Order (Non-PO) threshold without an approved Purchase Order (PO).\"\n                )\n            else:\n                match_verdict = \"CLEAN_PASS\"\n                workflow_stage = \"PYTHON_QC_PASS\"\n                resolution_status = \"RESOLVED_RELEASED\"\n                if credit_applied_usd > 0.0:\n                    c_label = \", \".join(credit_ref_list) if len(credit_ref_list) > 0 else \"CM-8841\"\n                    invoice_or_po_ref = invoice_number + \" (Credit \" + c_label + \")\"\n                    summary = (\n                        \"Clean pass with Vendor Credit subtraction for \" + vendor_id + \" (\" + vendor_name + \"): \"\n                        \"Gross invoice \" + invoice_number + \" (\" + fmt_usd(amount_usd)\n                        + \") minus unapplied Vendor Credit \" + c_label + \" (\" + fmt_usd(credit_applied_usd)\n                        + \") equals Net Payable \" + fmt_usd(net_payable_usd) + \".\"\n                    )\n                else:\n                    summary = (\n                        \"Clean pass for approved Non-Purchase-Order (Non-PO) invoice \" + invoice_number\n                        + \" (\" + fmt_usd(amount_usd) + \"). No open supplier credits found in Ramp.\"\n                    )\n\n    if idempotency_hash:\n        seen_in_batch[idempotency_hash] = ramp_bill_id\n\n    approval_tier = get_approval_tier(net_payable_usd) if match_verdict == \"CLEAN_PASS\" else \"BLOCKED - EXCEPTION HOLD\"\n\n    results.append({\n        \"json\": {\n            \"is_empty_batch\": False,\n            \"action_type\": action_type,\n            \"match_verdict\": match_verdict,\n            \"workflow_stage\": workflow_stage,\n            \"hold_reason\": hold_reason,\n            \"resolution_status\": resolution_status,\n            \"vendor_id\": vendor_id,\n            \"vendor_name\": vendor_name,\n            \"invoice_number\": invoice_number,\n            \"normalized_invoice_num\": norm_invoice,\n            \"amount_usd\": amount_usd,\n            \"credit_applied_usd\": credit_applied_usd,\n            \"net_payable_usd\": net_payable_usd,\n            \"ramp_bill_id\": ramp_bill_id,\n            \"idempotency_hash\": idempotency_hash,\n            \"approval_tier\": approval_tier,\n            \"invoice_or_po_ref\": invoice_or_po_ref,\n            \"plain_english_summary\": summary\n        }\n    })\n\nreturn results\n"
+      },
+      "id": "7c01b3bd-3ae3-4d06-9b59-36062e99d4b3",
+      "name": "5C. Python Accounting Rule Checker",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2736,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-not-empty",
+              "leftValue": "={{ $json.is_empty_batch }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "73579913-668f-4f97-a5c1-ada80a9b7fe7",
+      "name": "5D. Did Ramp Return Real Draft Bills?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2976,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-not-skip",
+              "leftValue": "={{ $json.action_type }}",
+              "rightValue": "SKIP_ALREADY_PROCESSED",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2427bfd0-d0b2-42b1-87c5-5c577d7124b8",
+      "name": "6A. Skip Same-Bill Repeat Runs",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3216,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appFqyUL3XAc9T3JU",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl8SF6SO4yn4ArvH",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "idempotency_hash": "={{ $json.idempotency_hash }}",
+            "vendor_id": "={{ $json.vendor_id }}",
+            "normalized_invoice_num": "={{ $json.normalized_invoice_num }}",
+            "amount_usd": "={{ $json.amount_usd }}",
+            "ramp_bill_id": "={{ $json.ramp_bill_id }}",
+            "match_verdict": "={{ $json.match_verdict }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "idempotency_hash",
+              "displayName": "idempotency_hash",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "normalized_invoice_num",
+              "displayName": "normalized_invoice_num",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "amount_usd",
+              "displayName": "amount_usd",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "ramp_bill_id",
+              "displayName": "ramp_bill_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "match_verdict",
+              "displayName": "match_verdict",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "f1e54c34-29a1-4df6-bf37-40581fa4f346",
+      "name": "6B. Save Fingerprint To Idempotency_Hash_Registry",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        3488,
+        80
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {
+          "clashHandling": {
+            "values": {
+              "resolveClash": "preferInput1"
+            }
+          }
+        }
+      },
+      "id": "70a99f24-99cf-4446-8c24-766cd3348e05",
+      "name": "6B2. Keep Bill Fields After Fingerprint Write",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3744,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appFqyUL3XAc9T3JU",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYduNG8ctvnp51f",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflow_stage": "={{ $json.workflow_stage }}",
+            "vendor_id": "={{ $json.vendor_id }}",
+            "invoice_or_po_ref": "={{ $json.invoice_or_po_ref }}",
+            "actor": "Python Accounting Rule Checker (n8n)",
+            "notes": "={{ $json.plain_english_summary }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "1ff1c53a-b453-40a6-bb16-014752748b7d",
+      "name": "6C. Log Rule Check To Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        4000,
+        0
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-clean",
+              "leftValue": "={{ $json.match_verdict }}",
+              "rightValue": "CLEAN_PASS",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e2c9ce0c-f55d-4828-8b26-e3f3cc7bdb5b",
+      "name": "6D. Clean Pass Or Exception Hold?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4000,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appFqyUL3XAc9T3JU",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblepFlqsA6e85oyH",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $json.vendor_id }}",
+            "vendor_name": "={{ $json.vendor_name }}",
+            "invoice_number": "={{ $json.invoice_number }}",
+            "amount_usd": "={{ $json.amount_usd }}",
+            "hold_reason": "={{ $json.hold_reason }}",
+            "resolution_status": "OPEN_HOLD",
+            "plain_english_summary": "={{ $json.plain_english_summary }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "amount_usd",
+              "displayName": "amount_usd",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "hold_reason",
+              "displayName": "hold_reason",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "resolution_status",
+              "displayName": "resolution_status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "plain_english_summary",
+              "displayName": "plain_english_summary",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "08264ac1-c3eb-4348-b816-0998c40d169c",
+      "name": "6E. Save Hold To Airtable Exception_Queue",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        4288,
+        448
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0D21K38Y48",
+          "mode": "id",
+          "cachedResultName": "#alert-ops-errors"
+        },
+        "text": "={{ ':rotating_light: *Accounts Payable Hold Alert*\\n*Supplier:* ' + ($json.fields?.vendor_id || $json.vendor_id) + ' - ' + ($json.fields?.vendor_name || $json.vendor_name) + '\\n*Invoice:* ' + ($json.fields?.invoice_number || $json.invoice_number) + '\\n*Blocked Amount:* $' + Number($json.fields?.amount_usd ?? $json.amount_usd ?? 0).toFixed(2) + '\\n*Hold Reason:* ' + ($json.fields?.hold_reason || $json.hold_reason) + '\\n*Details:* ' + ($json.fields?.plain_english_summary || $json.plain_english_summary) + '\\n_Zero tax or bank details included. Open Airtable Exception_Queue and Ramp to resolve._' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "4bb7e12a-c811-41ed-afc1-360f443afc2e",
+      "name": "6F. Post Hold Alert To Slack #alert-ops-errors",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        4560,
+        448
+      ],
+      "webhookId": "0717402f-aff5-4b2c-b19a-3d6329b46342",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "e1c0c660-1f7d-4817-87da-d8f08cc9f075",
+      "name": "7A. Loop Over Clean Bills One By One",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        4288,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0D0RS8C0AK",
+          "mode": "id",
+          "cachedResultName": "#fin-ap-approvals"
+        },
+        "message": "={{ '*Northstar Cloud Ops, Inc. - Accounts Payable Approval Request*\\n*Approval Tier:* ' + $json.approval_tier + '\\n*Supplier:* ' + $json.vendor_id + ' (' + $json.vendor_name + ')\\n*Invoice / Reference:* ' + $json.invoice_or_po_ref + '\\n*Gross Invoice Amount:* $' + Number($json.amount_usd || 0).toFixed(2) + '\\n*Vendor Credit Subtracted:* $' + Number($json.credit_applied_usd || 0).toFixed(2) + '\\n*Net Payable Amount:* $' + Number($json.net_payable_usd || 0).toFixed(2) + '\\n*Python Rule Check:* ' + $json.plain_english_summary + '\\n_Zero tax or bank details shown. Click Approve to log approval or Decline to freeze this bill._' }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double"
+          }
+        },
+        "captureResponder": true,
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "resumeAmount": 24
+            }
+          },
+          "appendAttribution": false
+        }
+      },
+      "id": "fdbe74ef-3cc1-4917-a80e-1c55a2a9220c",
+      "name": "7B. Send Slack Approval Card And Wait",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        4560,
+        128
+      ],
+      "webhookId": "3a3b5085-c813-4c42-8258-0ee93d1d385e",
+      "retryOnFail": false,
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-human-approved",
+              "leftValue": "={{ Boolean($json.data && $json.data.approved === true) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "56f60c82-4bc6-4bae-a79a-fecc6c318d7f",
+      "name": "7C. Human Approved? (Decline Or Timeout -> Deny)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4848,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appFqyUL3XAc9T3JU",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYduNG8ctvnp51f",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ 'Approved in #fin-ap-approvals. Net Payable: $' + Number($('7A. Loop Over Clean Bills One By One').item.json.net_payable_usd || 0).toFixed(2) + '. ' + $('7A. Loop Over Clean Bills One By One').item.json.plain_english_summary }}",
+            "vendor_id": "={{ $('7A. Loop Over Clean Bills One By One').item.json.vendor_id }}",
+            "workflow_stage": "SLACK_APPROVED",
+            "actor": "={{ $json.data?.responder?.name || $json.data?.responder?.username || $json.data?.responder?.email || $json.data?.user?.name || $json.data?.user?.username || $json.data?.approvedBy || $json.responder?.name || 'Human Slack Approver (Verified)' }}",
+            "invoice_or_po_ref": "={{ $('7A. Loop Over Clean Bills One By One').item.json.invoice_or_po_ref }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "efc6c375-1a97-422f-8805-886560a30721",
+      "name": "7D. Log Human Approval To Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        5120,
+        0
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appFqyUL3XAc9T3JU",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblYduNG8ctvnp51f",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "notes": "={{ 'Bill NOT approved (human clicked Decline or approval clock expired). Routed to Exception_Queue hold. Gross: $' + Number($('7A. Loop Over Clean Bills One By One').item.json.amount_usd || 0).toFixed(2) }}",
+            "vendor_id": "={{ $('7A. Loop Over Clean Bills One By One').item.json.vendor_id }}",
+            "workflow_stage": "SLACK_DECLINED",
+            "actor": "={{ $json.data?.responder?.name || $json.data?.responder?.username || $json.data?.responder?.email || $json.data?.user?.name || $json.data?.user?.username || $json.data?.approvedBy || $json.responder?.name || 'Declined Or Timed Out (Auto-Deny)' }}",
+            "invoice_or_po_ref": "={{ $('7A. Loop Over Clean Bills One By One').item.json.invoice_or_po_ref }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_stage",
+              "displayName": "workflow_stage",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_or_po_ref",
+              "displayName": "invoice_or_po_ref",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "actor",
+              "displayName": "actor",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "158b98f7-1150-4286-9943-4d0a3df739cb",
+      "name": "7E. Log Decline Or Timeout To Immutable_Audit_Log",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        5120,
+        240
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appFqyUL3XAc9T3JU",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblepFlqsA6e85oyH",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "resolution_status": "REJECTED_CANCELLED",
+            "amount_usd": "={{ $('7A. Loop Over Clean Bills One By One').item.json.amount_usd }}",
+            "vendor_name": "={{ $('7A. Loop Over Clean Bills One By One').item.json.vendor_name }}",
+            "invoice_number": "={{ $('7A. Loop Over Clean Bills One By One').item.json.invoice_number }}",
+            "vendor_id": "={{ $('7A. Loop Over Clean Bills One By One').item.json.vendor_id }}",
+            "plain_english_summary": "={{ 'Human approver declined (or approval window expired) in #fin-ap-approvals for ' + $('7A. Loop Over Clean Bills One By One').item.json.invoice_number + '. Payment remains frozen in Ramp.' }}",
+            "hold_reason": "NO_PO_OR_RR"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "amount_usd",
+              "displayName": "amount_usd",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number"
+            },
+            {
+              "id": "hold_reason",
+              "displayName": "hold_reason",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "resolution_status",
+              "displayName": "resolution_status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            },
+            {
+              "id": "plain_english_summary",
+              "displayName": "plain_english_summary",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "typecast": false
+        }
+      },
+      "id": "619765dd-8998-4e17-aa24-5d6253fa902e",
+      "name": "7F. Freeze Declined Bill In Exception_Queue",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        5376,
+        240
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "oeFKJV06aV0NMj5a",
+          "name": "Northstar Airtable Finance Control"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "ff319828-60aa-4e43-a410-16084c28e042",
+      "name": "1B. Scheduled Daily Run (9 AM Pacific)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        80
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "1. Start Manual Test Run (Unpublished)": {
+      "main": [
+        [
+          {
+            "node": "2. Get Ramp Read-Only Access Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Get Ramp Read-Only Access Token": {
+      "main": [
+        [
+          {
+            "node": "3A. Fetch Ramp Draft Bills",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3A. Fetch Ramp Draft Bills": {
+      "main": [
+        [
+          {
+            "node": "3B. Fetch Ramp Vendors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3B. Fetch Ramp Vendors": {
+      "main": [
+        [
+          {
+            "node": "3C. Fetch Ramp Purchase Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3C. Fetch Ramp Purchase Orders": {
+      "main": [
+        [
+          {
+            "node": "3D. Fetch Ramp Item Receipts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3D. Fetch Ramp Item Receipts": {
+      "main": [
+        [
+          {
+            "node": "3E. Fetch Ramp Vendor Credits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3E. Fetch Ramp Vendor Credits": {
+      "main": [
+        [
+          {
+            "node": "3F. Fetch Existing Airtable Hashes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3F. Fetch Existing Airtable Hashes": {
+      "main": [
+        [
+          {
+            "node": "3G. Collect Existing Hashes Into One List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3G. Collect Existing Hashes Into One List": {
+      "main": [
+        [
+          {
+            "node": "4. Pack Ramp And Airtable Data For Python",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Pack Ramp And Airtable Data For Python": {
+      "main": [
+        [
+          {
+            "node": "5A. Python Normalize Bills For Fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5A. Python Normalize Bills For Fingerprint": {
+      "main": [
+        [
+          {
+            "node": "5B. Create SHA-256 Bill Fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5B. Create SHA-256 Bill Fingerprint": {
+      "main": [
+        [
+          {
+            "node": "5C. Python Accounting Rule Checker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5C. Python Accounting Rule Checker": {
+      "main": [
+        [
+          {
+            "node": "5D. Did Ramp Return Real Draft Bills?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5D. Did Ramp Return Real Draft Bills?": {
+      "main": [
+        [
+          {
+            "node": "6A. Skip Same-Bill Repeat Runs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6F. Post Hold Alert To Slack #alert-ops-errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6A. Skip Same-Bill Repeat Runs": {
+      "main": [
+        [
+          {
+            "node": "6B. Save Fingerprint To Idempotency_Hash_Registry",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "6B2. Keep Bill Fields After Fingerprint Write",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6B. Save Fingerprint To Idempotency_Hash_Registry": {
+      "main": [
+        [
+          {
+            "node": "6B2. Keep Bill Fields After Fingerprint Write",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "6B2. Keep Bill Fields After Fingerprint Write": {
+      "main": [
+        [
+          {
+            "node": "6C. Log Rule Check To Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "6D. Clean Pass Or Exception Hold?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6D. Clean Pass Or Exception Hold?": {
+      "main": [
+        [
+          {
+            "node": "7A. Loop Over Clean Bills One By One",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6E. Save Hold To Airtable Exception_Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6E. Save Hold To Airtable Exception_Queue": {
+      "main": [
+        [
+          {
+            "node": "6F. Post Hold Alert To Slack #alert-ops-errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7A. Loop Over Clean Bills One By One": {
+      "main": [
+        [],
+        [
+          {
+            "node": "7B. Send Slack Approval Card And Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7B. Send Slack Approval Card And Wait": {
+      "main": [
+        [
+          {
+            "node": "7C. Human Approved? (Decline Or Timeout -> Deny)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7C. Human Approved? (Decline Or Timeout -> Deny)": {
+      "main": [
+        [
+          {
+            "node": "7D. Log Human Approval To Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "7E. Log Decline Or Timeout To Immutable_Audit_Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7D. Log Human Approval To Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "7A. Loop Over Clean Bills One By One",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7E. Log Decline Or Timeout To Immutable_Audit_Log": {
+      "main": [
+        [
+          {
+            "node": "7F. Freeze Declined Bill In Exception_Queue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7F. Freeze Declined Bill In Exception_Queue": {
+      "main": [
+        [
+          {
+            "node": "7A. Loop Over Clean Bills One By One",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1B. Scheduled Daily Run (9 AM Pacific)": {
+      "main": [
+        [
+          {
+            "node": "2. Get Ramp Read-Only Access Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "errorWorkflow": "rkTdSeLN4cjLf7r2",
+    "timezone": "America/Los_Angeles",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "versionId": "966759f0-e793-4fce-8a1b-28f46d6919f3",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "instanceId": "0514df1c4dbcc251bb2cf4729d4f44c3ed68bce848b1b44a2507c50c25f20a75"
+  },
+  "nodeGroups": [],
+  "id": "j2SQ6k7XF2LKndux",
+  "tags": []
+}

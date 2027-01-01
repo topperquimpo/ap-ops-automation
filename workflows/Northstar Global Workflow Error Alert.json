@@ -1,0 +1,81 @@
+{
+  "name": "Northstar Global Workflow Error Alert",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "02cf85fd-47f5-4245-a0a3-3dd3c2f18a2f",
+      "name": "1. Catch Any Automatic Workflow Failure",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "C0D21K38Y48",
+          "cachedResultName": "#alert-ops-errors"
+        },
+        "text": "=:fire: *[Project 1: Accounts Payable (AP)] [CAPSTONE-1] Automated Workflow Failure Alert*\n*Workflow:* {{ $json.workflow?.name || \"Unknown Workflow\" }}\n*Failed Node:* {{ $json.execution?.lastNodeExecuted || \"Unknown Node\" }}\n*Execution Mode:* {{ $json.execution?.mode || \"unknown\" }}\n*Exact Raw Error:* {{ $json.execution?.error?.httpCode ? \"[HTTP \" + $json.execution.error.httpCode + \"] \" : \"\" }}{{ $json.execution?.error?.message || \"No error message provided\" }}{{ $json.execution?.error?.description ? \" | Details: \" + $json.execution.error.description : \"\" }}\n*Execution Link:* {{ $json.execution?.url || (\"https://unmixable-unraveled-synthetic.ngrok-free.dev/workflow/\" + ($json.workflow?.id || \"\") + \"/executions/\" + ($json.execution?.id || \"\")) }}\n_Zero secrets, tax details, or bank numbers included. Open the execution link to inspect the failed step and fix the root cause._",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "71f12038-3a07-41a8-a9f5-d951caa18588",
+      "name": "2. Post Fire-Alarm Alert To Slack #alert-ops-errors",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.7,
+      "position": [
+        224,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "webhookId": "d8e2d9fe-8514-452b-9d35-72c067854906",
+      "credentials": {
+        "slackApi": {
+          "id": "bsPPpYLJYW0faJ3O",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "1. Catch Any Automatic Workflow Failure": {
+      "main": [
+        [
+          {
+            "node": "2. Post Fire-Alarm Alert To Slack #alert-ops-errors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "America/Los_Angeles",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "availableInMCP": true
+  },
+  "versionId": "cd7f0d62-ac5f-4e7e-bc50-e23bac2ed67b",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "instanceId": "0514df1c4dbcc251bb2cf4729d4f44c3ed68bce848b1b44a2507c50c25f20a75"
+  },
+  "nodeGroups": [],
+  "id": "rkTdSeLN4cjLf7r2",
+  "tags": []
+}
